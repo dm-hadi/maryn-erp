@@ -4811,37 +4811,23 @@
             const s = settings[platform];
             if (!s) return 0;
 
-            // 1. Cek Dimensi & Berat
-            const pL = parseFloat(product.length) || 0;
-            const pW = parseFloat(product.width) || 0;
-            const pH = parseFloat(product.height) || 0;
-            const pWeight = parseFloat(product.weight) || 0;
-            const isKhusus = (pWeight >= 5000 || pL >= 60 || pW >= 60 || pH >= 60);
+            const capitalized = platform.charAt(0).toUpperCase() + platform.slice(1);
+            const customOngkirPct = parseFloat(product["ongkir" + capitalized]) || 0;
+            const isOngkirAktif = product.gratisOngkir !== undefined ? product.gratisOngkir : settings.global?.gratisOngkirActive;
 
-            // 2. Setup Ongkir (Default Sementara)
-            const simOngkirBiasa = 5.5; 
-            const simOngkirKhusus = 7.0; 
-            const maxOngkirCap = isKhusus ? 60000 : 40000;
-            const persenOngkirTarget = isKhusus ? simOngkirKhusus : simOngkirBiasa;
-
-            const isOngkirAktif = settings.global?.gratisOngkirActive;
+            const maxOngkirCap = customOngkirPct >= 7.0 ? 60000 : 40000;
             const adminPersen = (cat.fee + s.promo + s.premi) / 100;
-            const ongkirPersen = isOngkirAktif ? (persenOngkirTarget / 100) : 0;
+            const ongkirPersen = isOngkirAktif ? (customOngkirPct / 100) : 0;
             const totalPersenAwal = adminPersen + ongkirPersen;
 
             const totalNominal = s.proses + s.voucher;
             const basePrice = getActiveModal(product) * (1 + (product.markup / 100));
 
-            // 3. Kalkulasi Cerdas (Mempertimbangkan Cap Ongkir)
-            let normalSell = (basePrice + totalNominal) / (1 - totalPersenAwal);
-            
+            const normalSell = (basePrice + totalNominal) / (1 - totalPersenAwal);
             if (isOngkirAktif && (normalSell * ongkirPersen) > maxOngkirCap) {
-                // Jika ongkir melebih batas maksimal (Cap), pakai nominal tetap (Rp40rb/60rb)
                 return Math.round((basePrice + totalNominal + maxOngkirCap) / (1 - adminPersen));
-            } else {
-                // Jika aman di bawah batas
-                return Math.round(normalSell);
             }
+            return Math.round(normalSell);
         }
 
         function calculateNetPrice(product, platform) {
@@ -5816,10 +5802,11 @@
                     let promoLabel = p.promoModal ? " 🏷️(PROMO)" : "";
 
                     matches.push({
-                        id: p.id,
-                        name: p.name + promoLabel,
-                        price: Math.round(actualPrice)
-                    });
+                    id: p.id,
+                    cleanName: p.name, // Disimpan ke transaksi & laporan Top 10
+                    displayName: p.name + (p.promoModal ? " 🏷️(PROMO)" : ""), // Hanya untuk tampilan dropdown
+                    price: Math.round(actualPrice)
+                });
                 }
             });
 
