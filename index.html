@@ -2856,12 +2856,38 @@
         });
 
         // GANTI DENGAN URL WEB APP DARI GOOGLE APPS SCRIPT-MU APPSCRIPT
-        const GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzNLOtC8E4i5PXkj4dHjWURJNcJKAafSb9VH-j6BWxouRGiG0xBDlNJfTbrUv0logl-KQ/exec";
+        const GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbx9yvP76YkAJUHKwDOSy3S4GWpEKtlpB5IeGsvGiMYCyBq5g_G-_Afj2EarrC6rXyW8/exec";
 
         // ==========================================
         // OFFLINE-FIRST SYNC SYSTEM
         // ==========================================
         let syncQueue = JSON.parse(localStorage.getItem("maryn_sync_queue")) || [];
+        let isSyncingQueue = false;
+
+        // Helper untuk memperbaiki link foto lama (drive.google.com) & membuang string kosong
+        function normalizePhotoList(rawPhoto) {
+            if (!rawPhoto) return [];
+            let list = [];
+            try {
+                let parsed = JSON.parse(rawPhoto);
+                list = Array.isArray(parsed) ? parsed : [rawPhoto];
+            } catch (e) {
+                list = [rawPhoto];
+            }
+            return list
+                .map(url => {
+                    if (typeof url !== "string") return "";
+                    url = url.trim();
+                    if (!url) return "";
+                    // Ubah format lama drive.google.com/uc?id=XXX atau /file/d/XXX menjadi lh3
+                    if (url.includes("drive.google.com")) {
+                        let matchId = url.match(/[-\w]{25,}/);
+                        if (matchId) return "https://lh3.googleusercontent.com/d/" + matchId[0];
+                    }
+                    return url;
+                })
+                .filter(Boolean);
+        }
 
         // Fungsi untuk menyimpan antrean saat offline
         function enqueueSync(type, data) {
@@ -2870,31 +2896,43 @@
             processSyncQueue(); // Coba sync langsung jika online
         }
 
-        // Fungsi mengeksekusi antrean ke Google Sheets
+
+
         async function processSyncQueue() {
-            if (!navigator.onLine || syncQueue.length === 0) return;
+            if (!navigator.onLine || syncQueue.length === 0 || isSyncingQueue) return;
             
+            isSyncingQueue = true;
+            // Ambil snapshot antrean saat ini dan langsung hapus dari queue agar tidak terkirim 2x
+            const batchToSend = [...syncQueue];
+            syncQueue = [];
+            localStorage.setItem("maryn_sync_queue", JSON.stringify(syncQueue));
+
             try {
                 const response = await fetch(GOOGLE_SCRIPT_URL, {
                     method: "POST",
-                    headers: {
-                        "Content-Type": "text/plain;charset=utf-8", 
-                    },
-                    // TAMBAHKAN REDIRECT FOLLOW
+                    headers: { "Content-Type": "text/plain;charset=utf-8" },
                     redirect: "follow",
-                    body: JSON.stringify({ action: "SYNC", payload: syncQueue, user: currentUserEmail })
+                    body: JSON.stringify({ action: "SYNC", payload: batchToSend, user: currentUserEmail })
                 });
                 const result = await response.json();
                 
                 if (result.status === "success") {
-                    syncQueue = []; // Kosongkan queue jika sukses
-                    localStorage.setItem("maryn_sync_queue", JSON.stringify(syncQueue));
-                    showToast("✅ Data offline berhasil disinkronisasi ke Google Sheets!");
+                    showToast("✅ Data berhasil disinkronisasi ke Google Sheets!");
                 } else {
+                    // Kembalikan ke antrean jika server menolak
+                    syncQueue = [...batchToSend, ...syncQueue];
+                    localStorage.setItem("maryn_sync_queue", JSON.stringify(syncQueue));
                     console.error("Error dari server:", result.message);
                 }
             } catch (e) {
+                // Kembalikan ke antrean jika jaringan terputus di tengah jalan
+                syncQueue = [...batchToSend, ...syncQueue];
+                localStorage.setItem("maryn_sync_queue", JSON.stringify(syncQueue));
                 console.error("Sync gagal, akan dicoba lagi nanti", e);
+            } finally {
+                isSyncingQueue = false;
+                // Jika ada antrean baru masuk selama proses fetch tadi, jalankan lagi
+                if (syncQueue.length > 0) processSyncQueue();
             }
         }
 
@@ -4740,7 +4778,7 @@
                     return `<div class="product-prices">${pricesHtml.join("")}</div>`;
                 };
                 // --- KODE BARU: PARSING FOTO ---
-                let pPhotos = [];
+                let pPhotos = normalizePhotoList(p.photo);
                 if (p.photo) {
                     try {
                         pPhotos = JSON.parse(p.photo);
@@ -5092,8 +5130,9 @@
 
             // KODE PREVIEW FOTO YANG BARU (VERSI MULTI-GAMBAR)
             isPhotoCleared = false;
-            formPhotos = [];
+            formPhotos = normalizePhotoList(p.photo);
             formPhotoIndex = 0;
+            updatePhotoPreviewUI();
 
             if (p.photo && p.photo.trim() !== "") {
                 try {
@@ -5111,8 +5150,7 @@
                 }
             }
             
-            // Perbarui tampilan kotak Preview Slider
-            updatePhotoPreviewUI();
+            
             
             calculatePreview();
             document.getElementById("modal-product").classList.add("active");
@@ -5156,53 +5194,52 @@
                 photoUrl = document.getElementById("prod-preview-img").getAttribute("src") || "";
             }
             
-            // Jika user klik hapus foto atau fotonya kosong, bersihkan secara tegas
-            if (isPhotoCleared || photoUrl.trim() === "") {
-                photoUrl = "";
+            // 1. Bersihkan array foto jika user menekan tombol hapus semua foto
+            if (isPhotoCleared && formPhotos.length === 0) {
+                formPhotos = [];
             }
 
-            // --- LOGIKA CERDAS: DETEKSI FILE LAMA UNTUK DIHAPUS DARI DRIVE ---
-            let oldPhotoUrl = editingProductId ? products.find(p => p.id === editingProductId).photo : "";
-            let needToDeleteOldDrivePhoto = false;
-            
-            if (oldPhotoUrl && oldPhotoUrl.includes("googleusercontent.com/d/")) {
-                if (isPhotoCleared || (photoUrl && photoUrl !== oldPhotoUrl)) {
-                    needToDeleteOldDrivePhoto = true; 
-                }
-            }
+            // 2. Deteksi foto lama yang dihapus oleh user untuk dibuang dari Drive
+            const oldProduct = editingProductId ? products.find(p => p.id === editingProductId) : null;
+            const oldPhotosList = oldProduct ? normalizePhotoList(oldProduct.photo) : [];
+            const removedPhotos = oldPhotosList.filter(oldUrl => 
+                oldUrl.includes("googleusercontent.com/d/") && !formPhotos.includes(oldUrl)
+            );
 
-            // 2. PROSES UPLOAD FOTO BARU (Jika Ada)
-            if (photoUrl.startsWith("data:image")) {
-                try {
-                    const mimeType = photoUrl.split(";")[0].split(":")[1];
-                    const base64Data = photoUrl.split(",")[1];
-                    const filename = "MARYN_" + Date.now();
+            // 3. Upload semua foto baru (Base64) di formPhotos dan TIMPA array-nya dengan URL Drive
+            if (navigator.onLine) {
+                for (let i = 0; i < formPhotos.length; i++) {
+                    if (typeof formPhotos[i] === "string" && formPhotos[i].startsWith("data:image")) {
+                        try {
+                            const mimeType = formPhotos[i].split(";")[0].split(":")[1];
+                            const base64Data = formPhotos[i].split(",")[1];
+                            const filename = "MARYN_" + Date.now() + "_" + i;
 
-                    const uploadRes = await fetch(GOOGLE_SCRIPT_URL, {
-                        method: "POST",
-                        headers: { "Content-Type": "text/plain;charset=utf-8" },
-                        body: JSON.stringify({ action: "UPLOAD_IMAGE", filename, mimeType, base64Data })
-                    });
-                    const uploadResult = await uploadRes.json();
-                    if (uploadResult.status === "success") {
-                        photoUrl = uploadResult.url;
+                            const uploadRes = await fetch(GOOGLE_SCRIPT_URL, {
+                                method: "POST",
+                                headers: { "Content-Type": "text/plain;charset=utf-8" },
+                                redirect: "follow",
+                                body: JSON.stringify({ action: "UPLOAD_IMAGE", filename, mimeType, base64Data })
+                            });
+                            const uploadResult = await uploadRes.json();
+                            if (uploadResult.status === "success" && uploadResult.url) {
+                                // Ganti Base64 di memori dengan link Google Drive asli!
+                                formPhotos[i] = uploadResult.url;
+                            }
+                        } catch (err) {
+                            console.warn("Upload langsung gagal, foto ke-" + i + " dialihkan ke antrean SYNC.");
+                        }
                     }
-                } catch (err) {
-                    // JANGAN RETURN/BATALKAN DISINI! 
-                    // Jika jaringan lemot atau offline, biarkan photoUrl berbentuk 'data:image...' (Base64)
-                    // Nanti akan diunggah otomatis di latar belakang oleh fungsi SYNC antrean Offline.
-                    console.warn("Upload langsung gagal (mungkin offline), dialihkan ke antrean SYNC.");
                 }
             }
 
-            // 3. PROSES HAPUS FOTO LAMA DI DRIVE SECARA GAIB (Background Process)
-            if (needToDeleteOldDrivePhoto) {
+            // 4. Hapus foto lama yang memang dibuang user
+            if (removedPhotos.length > 0 && navigator.onLine) {
                 fetch(GOOGLE_SCRIPT_URL, {
                     method: "POST",
                     headers: { "Content-Type": "text/plain;charset=utf-8" },
-                    body: JSON.stringify({ action: "DELETE_IMAGE", url: oldPhotoUrl })
-                }).catch(e => console.log("Gagal hapus foto lama dari drive")); 
-                // Kita abaikan errornya agar tidak mengganggu proses save
+                    body: JSON.stringify({ action: "DELETE_IMAGE", url: JSON.stringify(removedPhotos) })
+                }).catch(e => console.log("Gagal hapus foto lama dari drive"));
             }
 
             // --- LOGIKA CERDAS: MENDETEKSI PERUBAHAN DETAIL (DIFFING) ---
@@ -5232,6 +5269,8 @@
                     if (oldP.length !== nL || oldP.width !== nW || oldP.height !== nH || oldP.weight !== nWt) {
                         historyLogDetail.push(`Dimensi/Berat: (${oldP.length}x${oldP.width}x${oldP.height}cm, ${oldP.weight}g) -> (${nL}x${nW}x${nH}cm, ${nWt}g)`);
                     }
+                    
+                    JSON.stringify(oldPhotosList) !== JSON.stringify(formPhotos)
                     
                     const newPromo = parseFloat(document.getElementById("prod-promo-modal").value) || 0;
                     if (oldP.promoModal !== newPromo) historyLogDetail.push(`Promo: ${formatRupiah(oldP.promoModal || 0)} -> ${formatRupiah(newPromo)}`);
