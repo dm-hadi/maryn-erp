@@ -1689,6 +1689,52 @@
     scroll-snap-align: center;
 }
 
+.btn-refresh-data {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border-color);
+    background: var(--hover-bg);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    white-space: nowrap;
+}
+
+.btn-refresh-data:hover:not(:disabled) {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.btn-refresh-data:disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
+}
+
+.btn-refresh-data svg {
+    width: 15px;
+    height: 15px;
+    transition: transform 0.3s ease;
+}
+
+.btn-refresh-data.is-loading svg {
+    animation: spinRefresh 0.8s linear infinite;
+    color: var(--accent);
+}
+
+@keyframes spinRefresh {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
+/* Opsional: cegah layar HP tidak sengaja hard-reload saat tarik layar ke bawah */
+body {
+    overscroll-behavior-y: contain;
+}
 
     </style>
 </head>
@@ -1707,6 +1753,15 @@
                 </button>
                 <span class="brand">Maryn</span>
             </div>
+
+            <button type="button" id="btn-refresh-data" class="btn-refresh-data" onclick="refreshAppData()" title="Muat ulang data terbaru dari server">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 2v6h-6"></path>
+                    <path d="M3 12a9 9 0 0 1 15-6.7L21 8"></path>
+                    <path d="M3 22v-6h6"></path>
+                    <path d="M21 12a9 9 0 0 1-15 6.7L3 16"></path>
+                </svg>
+            </button>
 
             <div class="header-datetime-container">
 
@@ -2359,39 +2414,6 @@
                         </div>
                     </div>
                 </div>
-                <!-- GRID 2x2 KHUSUS PREVIEW HARGA PROMO (TAMPIL JIKA PROMO AKTIF) -->
-                <div id="promo-preview-container" style="background: rgba(255, 51, 119, 0.05); padding: 12px; border-radius: 16px; margin: -8px 0 24px 0; display:none; grid-template-columns: 1fr 1fr; gap:10px; border: 1px dashed var(--accent);">
-                    <div style="grid-column: span 2; font-size: 11px; font-weight: 800; color: var(--accent); text-align: center; margin-bottom: 4px;">⚡ ESTIMASI JIKA PROMO AKTIF ⚡</div>
-                    
-                    <div style="background: var(--card-bg); padding: 10px; border-radius: 12px; border: 1px solid var(--accent); box-shadow: var(--shadow-sm);">
-                        <div style="font-size: 10px; color: var(--text-tert); font-weight:800; margin-bottom:4px;">SHOPEE (PROMO)</div>
-                        <div style="font-size: 14px; font-weight: 800; color:var(--chart2); text-shadow:var(--glow);" id="promo-preview-shopee-harga">Rp 0</div>
-                        <div style="font-size: 10px; color: var(--text-sec); margin-top:4px; font-weight:600;">
-                            Hasil: <b id="promo-preview-shopee-hasil">Rp 0</b><br>Profit: <b style="color: var(--positive)" id="promo-preview-shopee-profit">Rp 0</b>
-                        </div>
-                    </div>
-                    <div style="background: var(--card-bg); padding: 10px; border-radius: 12px; border: 1px solid var(--accent); box-shadow: var(--shadow-sm);">
-                        <div style="font-size: 10px; color: var(--text-tert); font-weight:800; margin-bottom:4px;">LAZADA (PROMO)</div>
-                        <div style="font-size: 14px; font-weight: 800; color:var(--chart1); text-shadow:var(--glow);" id="promo-preview-lazada-harga">Rp 0</div>
-                        <div style="font-size: 10px; color: var(--text-sec); margin-top:4px; font-weight:600;">
-                            Hasil: <b id="promo-preview-lazada-hasil">Rp 0</b><br>Profit: <b style="color: var(--positive)" id="promo-preview-lazada-profit">Rp 0</b>
-                        </div>
-                    </div>
-                    <div style="background: var(--card-bg); padding: 10px; border-radius: 12px; border: 1px solid var(--accent); box-shadow: var(--shadow-sm);">
-                        <div style="font-size: 10px; color: var(--text-tert); font-weight:800; margin-bottom:4px;">BLIBLI (PROMO)</div>
-                        <div style="font-size: 14px; font-weight: 800; color:var(--chart3); text-shadow:var(--glow);" id="promo-preview-blibli-harga">Rp 0</div>
-                        <div style="font-size: 10px; color: var(--text-sec); margin-top:4px; font-weight:600;">
-                            Hasil: <b id="promo-preview-blibli-hasil">Rp 0</b><br>Profit: <b style="color: var(--positive)" id="promo-preview-blibli-profit">Rp 0</b>
-                        </div>
-                    </div>
-                    <div style="background: var(--card-bg); padding: 10px; border-radius: 12px; border: 1px solid var(--accent); box-shadow: var(--shadow-sm);">
-                        <div style="font-size: 10px; color: var(--text-tert); font-weight:800; margin-bottom:4px;">TIKTOK (PROMO)</div>
-                        <div style="font-size: 14px; font-weight: 800; color:var(--text); text-shadow:var(--glow);" id="promo-preview-tiktok-harga">Rp 0</div>
-                        <div style="font-size: 10px; color: var(--text-sec); margin-top:4px; font-weight:600;">
-                            Hasil: <b id="promo-preview-tiktok-hasil">Rp 0</b><br>Profit: <b style="color: var(--positive)" id="promo-preview-tiktok-profit">Rp 0</b>
-                        </div>
-                    </div>
-                </div>
 
                 <span class="label">Kategori (Sheet)</span>
                 <select class="select" id="prod-category" style="border-radius: 12px;">
@@ -2938,7 +2960,9 @@
         }
 
         // Fungsi Fetch Data Utama dari Google Sheets
-        async function fetchServerData() {
+        async function fetchServerData(options = {}) {
+            const { throwOnError = false, silent = false } = options;
+
             if (!navigator.onLine) {
                 // Jika offline, baca dari localStorage
                 products = JSON.parse(localStorage.getItem("maryn_products")) || [];
@@ -2946,69 +2970,89 @@
                 renderProducts();
                 updateDashboard();
                 renderBukuList(currentBukuTab);
-                return;
+                if (throwOnError) {
+                    throw new Error("Perangkat sedang offline");
+                }
+                return false;
             }
 
             try {
+                console.log("Meminta data terbaru dari server...");
+                const separator = GOOGLE_SCRIPT_URL.includes("?") ? "&" : "?";
+                const freshUrl = `${GOOGLE_SCRIPT_URL}${separator}t=${Date.now()}`;
 
-                console.log("Meminta data dari server...");
-                        
-                        const response = await fetch(GOOGLE_SCRIPT_URL);
-                        
-                        if (!response.ok) {
-                            throw new Error(`HTTP error! status: ${response.status}`);
-                        }
-                        
-                        const data = await response.json();
-                        console.log("Data berhasil diambil dari Google Sheets:", data); 
-                        
-                        products = data.products || [];
-                        transactions = data.transactions || [];
-                        
-                        let needsSave = false;
-                        products.forEach(p => {
-                            if (!p.id) {
-                                p.id = generateProductId(); // Berikan ID baru jika kosong
-                                needsSave = true;
-                            }
-                        });
-                        if (needsSave) {
-                            localStorage.setItem("maryn_products", JSON.stringify(products));
-                        }
-                        // --- TAMBAHKAN KODE INI UNTUK UPDATE FEE ---
-                        if (data.fees) {
-                            feeCategories = data.fees;
-                            localStorage.setItem("maryn_fees", JSON.stringify(feeCategories));
-                        }
-                       
-                        // TAMBAHKAN BLOK INI UNTUK MENANGKAP ONGKIR
-                        if (data.ongkir) {
-                            ongkirCategories = data.ongkir;
-                            localStorage.setItem("maryn_ongkir", JSON.stringify(ongkirCategories));
-                        }
-                        // ----------------------------------------------------
-                        
-                        // Render UI
-                        localStorage.setItem("maryn_products", JSON.stringify(products));
-                        localStorage.setItem("maryn_transactions", JSON.stringify(transactions));
+                const response = await fetch(freshUrl, {
+                    method: "GET",
+                    redirect: "follow"
+                });
 
-                        renderProducts();
-                        updateDashboard();
-                        renderBukuList(currentBukuTab);
-                        updateFeeCounts(); // Ini yang akan memunculkan angka di menu Fee
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
 
-                        if (data.history) {
-                            activityHistory = data.history;
-                            localStorage.setItem("maryn_history", JSON.stringify(activityHistory));
-                            // --> TAMBAHKAN 1 BARIS INI DI SINI:
-                            localStorage.setItem("maryn_history_total", data.totalHistory || activityHistory.length);
-                            updateHistoryBadge();
-                        }
+                const rawText = await response.text();
+                let data;
+                try {
+                    data = JSON.parse(rawText);
+                } catch (parseErr) {
+                    console.error("Respon server bukan JSON valid:", rawText.slice(0, 200));
+                    throw new Error("Respon server tidak valid");
+                }
 
-                    } catch (e) {
-                        console.error("Gagal mengambil data dari Google Sheets:", e);
-                        showToast("Gagal mengambil data dari server. Cek console (F12)!");
+                if (data.status === "error") {
+                    throw new Error(data.message || "Terjadi kesalahan di server Apps Script");
+                }
+
+                console.log("Data berhasil diambil dari Google Sheets:", data);
+
+                products = Array.isArray(data.products) ? data.products : [];
+                transactions = Array.isArray(data.transactions) ? data.transactions : [];
+
+                products.forEach(p => {
+                    if (!p.id) {
+                        p.id = generateProductId();
                     }
+                });
+
+                if (data.fees) {
+                    feeCategories = data.fees;
+                    localStorage.setItem("maryn_fees", JSON.stringify(feeCategories));
+                }
+
+                if (data.ongkir) {
+                    ongkirCategories = data.ongkir;
+                    localStorage.setItem("maryn_ongkir", JSON.stringify(ongkirCategories));
+                }
+
+                localStorage.setItem("maryn_products", JSON.stringify(products));
+                localStorage.setItem("maryn_transactions", JSON.stringify(transactions));
+
+                renderProducts();
+                updateDashboard();
+                renderBukuList(currentBukuTab);
+                updateFeeCounts();
+
+                if (data.history) {
+                    activityHistory = data.history;
+                    localStorage.setItem("maryn_history", JSON.stringify(activityHistory));
+                    localStorage.setItem("maryn_history_total", data.totalHistory || activityHistory.length);
+                    updateHistoryBadge();
+                    if (document.getElementById("modal-history")?.classList.contains("active")) {
+                        renderHistoryList();
+                    }
+                }
+
+                return true;
+            } catch (e) {
+                console.error("Gagal mengambil data dari Google Sheets:", e);
+                if (!silent) {
+                    showToast("Gagal mengambil data dari server. Periksa koneksi!");
+                }
+                if (throwOnError) {
+                    throw e;
+                }
+                return false;
+            }
         }
 
         // ==========================================
@@ -3234,10 +3278,7 @@
             init();
             setupEventDelegation();
             setupDragAndDrop();
-            fetchShopeeFees();
-            fetchLazadaFees();
-            fetchBlibliFees();
-            fetchTiktokFees();
+
             document.getElementById("btn-auto-category").addEventListener("click", autoFillCategories);
 
             setInterval(() => {
@@ -4554,8 +4595,10 @@
 
                 function renderList(query) {
                     const fees = ongkirCategories[plat] || [];
-                    // Filter berdasarkan nama kategori (contoh: Audio, Amplifier, dll)
-                    const filtered = fees.filter(f => f.name.toLowerCase().includes(query.toLowerCase()));
+                    // Pencarian fleksibel: kebal spasi/tanda baca, bisa cari nama kategori maupun angka %
+                    const filtered = fees.filter(f => 
+                        isFlexibleMatch([f.name, f.feeReguler, f.feeKhusus, "reguler", "khusus"], query)
+                    );
                     
                     if (filtered.length === 0) {
                         dropdown.innerHTML = '<div style="padding:10px; font-size:12px; color:var(--text-tert); text-align:center;">Kategori tidak ditemukan</div>';
@@ -4601,6 +4644,7 @@
                 });
             });
         }
+
         function setupFeeSearch() {
             ["shopee", "lazada", "blibli", "tiktok"].forEach(plat => {
                 const displayInput = document.getElementById(`display-${plat}`);
@@ -4610,7 +4654,10 @@
 
                 function renderList(query) {
                     const fees = feeCategories[plat] || [];
-                    const filtered = fees.filter(f => f.name.toLowerCase().includes(query.toLowerCase()));
+                    // Pencarian fleksibel: kebal spasi/tanda baca, bisa cari nama kategori maupun angka %
+                    const filtered = fees.filter(f => 
+                        isFlexibleMatch([f.name, f.fee], query)
+                    );
                     if (filtered.length === 0) dropdown.innerHTML = '<div style="padding:10px; font-size:12px; color:var(--text-tert); text-align:center;">Kategori tidak ditemukan</div>';
                     else dropdown.innerHTML = filtered.map(f => `<div class="fee-search-item" data-id="${f.id}" data-name="${escapeHtml(f.name)}" data-fee="${f.fee}" style="padding:12px 14px; border-bottom:1px solid var(--border-color); cursor:pointer; font-size:12px; font-weight:600; color:var(--text); line-height:1.4;"><span style="color:var(--accent); font-weight:800;">${f.fee}%</span> &middot; ${escapeHtml(f.name)}</div>`).join('');
                 }
@@ -4689,6 +4736,29 @@
             return html;
         }
 
+        // Helper untuk membersihkan tanda baca & spasi berlebih saat pencarian
+        function normalizeSearchText(str) {
+            return String(str || "")
+                .toLowerCase()
+                .replace(/[^a-z0-9\s]/g, " ") // Ubah titik, koma, strip, garis miring, kurung, dll menjadi spasi
+                .replace(/\s+/g, " ")          // Rapikan spasi ganda menjadi 1 spasi
+                .trim();
+        }
+
+        // Pencocokan fleksibel per kata kunci & versi tanpa spasi (misal: "185 ml" vs "185ml")
+        function isFlexibleMatch(fields, rawQuery) {
+            const cleanQuery = normalizeSearchText(rawQuery);
+            if (!cleanQuery) return true;
+
+            const combinedText = normalizeSearchText(fields.join(" "));
+            const compactText = combinedText.replace(/\s+/g, "");
+            const tokens = cleanQuery.split(" ");
+
+            return tokens.every(token =>
+                combinedText.includes(token) || compactText.includes(token)
+            );
+        }
+
         function renderProducts() {
             const list = document.getElementById("product-list");
             const paginationDiv = document.getElementById("product-pagination");
@@ -4703,8 +4773,10 @@
             const selectedCategory = document.getElementById("category-filter")?.value || "all";
             
             let filtered = products.filter((p) => {
-                const matchesSearch = String(p.name || "").toLowerCase().includes(search) || 
-                                    String(p.barcode || "").toLowerCase().includes(search);
+                const matchesSearch = isFlexibleMatch(
+                    [p.name, p.barcode, p.sku, p.skuVar],
+                    search
+                );
                 const matchesCategory = selectedCategory === "all" || p.category === selectedCategory;
                 return matchesSearch && matchesCategory;
             });
@@ -4778,14 +4850,8 @@
                     });
                     return `<div class="product-prices">${pricesHtml.join("")}</div>`;
                 };
-                // --- KODE BARU: PARSING FOTO ---
-                let pPhotos = normalizePhotoList(p.photo);
-                if (p.photo) {
-                    try {
-                        pPhotos = JSON.parse(p.photo);
-                        if (!Array.isArray(pPhotos)) pPhotos = [p.photo]; // Fallback foto lama
-                    } catch(e) { pPhotos = [p.photo]; } // Fallback bukan JSON
-                }
+                // --- PARSING & NORMALISASI FOTO ---
+                const pPhotos = normalizePhotoList(p.photo);
                 let imgStr = '';
                 if (pPhotos.length > 0) {
                     // Siapkan data semua foto dalam bentuk string untuk dikirim ke pop-up modal
@@ -4875,33 +4941,25 @@
             
             const cat = (feeCategories[platform] || []).find((f) => f.id === product[platform + "Fee"]);
             const s = settings[platform];
-            
-            // 1. Cek Dimensi & Berat lagi untuk Net
-            const pL = parseFloat(product.length) || 0;
-            const pW = parseFloat(product.width) || 0;
-            const pH = parseFloat(product.height) || 0;
-            const pWeight = parseFloat(product.weight) || 0;
-            const isKhusus = (pWeight >= 5000 || pL >= 60 || pW >= 60 || pH >= 60);
+            if (!cat || !s) return 0;
 
-            const simOngkirBiasa = 5.5; 
-            const simOngkirKhusus = 7.0; 
-            const maxOngkirCap = isKhusus ? 60000 : 40000;
-            const persenOngkirTarget = isKhusus ? simOngkirKhusus : simOngkirBiasa;
+            const capitalized = platform.charAt(0).toUpperCase() + platform.slice(1);
+            const customOngkirPct = parseFloat(product["ongkir" + capitalized]) || 0;
+            const isOngkirAktif = product.gratisOngkir !== undefined ? product.gratisOngkir : settings.global?.gratisOngkirActive;
 
-            const isOngkirAktif = settings.global?.gratisOngkirActive;
+            const maxOngkirCap = customOngkirPct >= 7.0 ? 60000 : 40000;
             const adminPersen = (cat.fee + s.promo + s.premi) / 100;
-            const ongkirPersen = isOngkirAktif ? (persenOngkirTarget / 100) : 0;
+            const ongkirPersen = isOngkirAktif ? (customOngkirPct / 100) : 0;
             
             let potonganOngkir = 0;
             if (isOngkirAktif) {
                 potonganOngkir = sell * ongkirPersen;
-                if (potonganOngkir > maxOngkirCap) potonganOngkir = maxOngkirCap; // Batasi potongan ongkir di sini
+                if (potonganOngkir > maxOngkirCap) potonganOngkir = maxOngkirCap;
             }
 
             const totalNominal = s.proses + s.voucher;
             const potonganAdmin = sell * adminPersen;
 
-            // Harga jual dikurangi potongan admin + potongan ongkir + nominal lainnya
             return Math.round(sell - (potonganAdmin + potonganOngkir + totalNominal));
         }
 
@@ -5134,22 +5192,6 @@
             formPhotos = normalizePhotoList(p.photo);
             formPhotoIndex = 0;
             updatePhotoPreviewUI();
-
-            if (p.photo && p.photo.trim() !== "") {
-                try {
-                    // Coba terjemahkan data sebagai Array JSON
-                    let parsedPhotos = JSON.parse(p.photo);
-                    if (Array.isArray(parsedPhotos)) {
-                        formPhotos = parsedPhotos; // Jika berhasil, masukkan semua foto ke memori
-                    } else {
-                        formPhotos = [p.photo]; // Jaga-jaga jika bukan array
-                    }
-                } catch (e) {
-                    // Jika gagal diterjemahkan (error), berarti ini foto produk lama 
-                    // yang masih berupa satu link teks biasa. Masukkan sebagai 1 array.
-                    formPhotos = [p.photo];
-                }
-            }
             
             
             
@@ -5271,14 +5313,12 @@
                         historyLogDetail.push(`Dimensi/Berat: (${oldP.length}x${oldP.width}x${oldP.height}cm, ${oldP.weight}g) -> (${nL}x${nW}x${nH}cm, ${nWt}g)`);
                     }
                     
-                    JSON.stringify(oldPhotosList) !== JSON.stringify(formPhotos)
-                    
                     const newPromo = parseFloat(document.getElementById("prod-promo-modal").value) || 0;
                     if (oldP.promoModal !== newPromo) historyLogDetail.push(`Promo: ${formatRupiah(oldP.promoModal || 0)} -> ${formatRupiah(newPromo)}`);
                     
-                    if (oldP.photo !== photoUrl) {
-                        if (!photoUrl) historyLogDetail.push(`Foto: Dihapus`);
-                        else if (!oldP.photo) historyLogDetail.push(`Foto: Ditambahkan`);
+                    if (JSON.stringify(oldPhotosList) !== JSON.stringify(formPhotos)) {
+                        if (formPhotos.length === 0) historyLogDetail.push(`Foto: Dihapus`);
+                        else if (oldPhotosList.length === 0) historyLogDetail.push(`Foto: Ditambahkan`);
                         else historyLogDetail.push(`Foto: Diperbarui`);
                     }
 
@@ -5765,7 +5805,7 @@
             document.getElementById("tx-date").value = `${year}-${month}-${day}`;
             // ---------------------------------------------------
 
-            document.getElementById("tx-platform").value = ""; 
+            document.getElementById("tx-platform").value = "Offline"; 
             document.getElementById("tx-search").value = "";
             // KODE BARU: Kosongkan memori
             document.getElementById("tx-selected-id").value = ""; 
@@ -5820,33 +5860,30 @@
         }
 
         function searchTxProduct() {
-            const query = document.getElementById("tx-search").value.toLowerCase().trim();
+            const query = document.getElementById("tx-search").value.trim();
             const results = document.getElementById("tx-search-results");
             const platformSelect = document.getElementById("tx-platform").value.toLowerCase();
             
             document.getElementById("tx-selected-id").value = "";
 
-            if (!query) { results.style.display = "none"; return; }
+            if (!normalizeSearchText(query)) { results.style.display = "none"; return; }
 
             let matches = [];
             products.forEach(p => {
-                if (String(p.name || "").toLowerCase().includes(query) || String(p.barcode || "").toLowerCase().includes(query)) {
-                    
+                if (isFlexibleMatch([p.name, p.barcode, p.sku, p.skuVar], query)) {
                     let actualPrice = 0;
                     if (platformSelect === "offline") {
                         actualPrice = getActiveModal(p) * (1 + (p.markup / 100));
                     } else {
                         actualPrice = calculateSellPrice(p, platformSelect) || (getActiveModal(p) * (1 + (p.markup / 100)));
                     }
-                    
-                    let promoLabel = p.promoModal ? " 🏷️(PROMO)" : "";
 
                     matches.push({
-                    id: p.id,
-                    cleanName: p.name, // Disimpan ke transaksi & laporan Top 10
-                    displayName: p.name + (p.promoModal ? " 🏷️(PROMO)" : ""), // Hanya untuk tampilan dropdown
-                    price: Math.round(actualPrice)
-                });
+                        id: p.id,
+                        cleanName: p.name,
+                        displayName: p.name + (p.promoModal ? " 🏷️(PROMO)" : ""),
+                        price: Math.round(actualPrice)
+                    });
                 }
             });
 
@@ -5857,9 +5894,9 @@
                 let priceDisplay = m.price ? `Harga: ${formatRupiah(m.price)}` : 'Harga belum diset';
                 return `<div class="search-result-item" 
                             data-tx-id="${m.id}" 
-                            data-tx-name="${escapeHtml(m.name)}" 
+                            data-tx-name="${escapeHtml(m.cleanName)}" 
                             data-tx-price="${m.price || ''}">
-                            ${escapeHtml(m.name)} - ${priceDisplay}
+                            ${escapeHtml(m.displayName)} - ${priceDisplay}
                         </div>`;
             }).join("");
 
@@ -7316,6 +7353,60 @@ async function autoFillOngkir() {
             
             document.getElementById("modal-product-detail").classList.add("active");
         }
+
+        let isRefreshingData = false;
+
+        async function refreshAppData() {
+            if (isRefreshingData) return; // Cegah klik ganda saat masih memuat
+            if (!navigator.onLine) {
+                showToast("⚠️ Kamu sedang offline. Periksa koneksi internet!");
+                return;
+            }
+
+            isRefreshingData = true;
+            const btn = document.getElementById("btn-refresh-data");
+            const label = document.getElementById("btn-refresh-label");
+
+            if (btn) {
+                btn.disabled = true;
+                btn.classList.add("is-loading");
+            }
+            if (label) label.textContent = "Memuat...";
+
+            try {
+                // 1. Jika masih ada antrean perubahan lokal yang belum terkirim, kirim dulu agar tidak tertimpa
+                if (Array.isArray(syncQueue) && syncQueue.length > 0) {
+                    await processSyncQueue();
+                }
+
+                // 2. Tarik data terbaru dari Google Sheets (dengan cache-buster & auto-retry 1x)
+                try {
+                    await fetchServerData({ throwOnError: true, silent: true });
+                } catch (firstErr) {
+                    console.warn("Percobaan refresh pertama gagal, mencoba ulang...", firstErr);
+                    await new Promise(r => setTimeout(r, 800));
+                    await fetchServerData({ throwOnError: true, silent: true });
+                }
+
+                // 3. Perbarui kalkulasi preview jika modal produk sedang dibuka
+                if (document.getElementById("modal-product")?.classList.contains("active")) {
+                    calculatePreview();
+                }
+
+                showToast("✅ Data terbaru berhasil dimuat!");
+            } catch (err) {
+                console.error("Gagal menyegarkan data:", err);
+                showToast("❌ Gagal memuat data dari server. Coba lagi sebentar.");
+            } finally {
+                isRefreshingData = false;
+                if (btn) {
+                    btn.disabled = false;
+                    btn.classList.remove("is-loading");
+                }
+                if (label) label.textContent = "Refresh";
+            }
+        }
+
     </script>
 </body>
 </html>
