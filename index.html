@@ -1736,7 +1736,156 @@ body {
     overscroll-behavior-y: contain;
 }
 
-    </style>
+    
+        /* ==============================================================
+           FITUR CROP FOTO PRODUK (MODAL & INTERACTIVE CANVAS)
+           ============================================================== */
+        .crop-modal-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 10050;
+            background: rgba(12, 8, 11, 0.86);
+            backdrop-filter: blur(6px);
+            -webkit-backdrop-filter: blur(6px);
+            align-items: center;
+            justify-content: center;
+            padding: 12px;
+        }
+        .crop-modal-overlay.active {
+            display: flex;
+        }
+        .crop-modal-card {
+            background: var(--card-bg);
+            color: var(--text);
+            border: 1px solid var(--border-color);
+            border-radius: 22px;
+            width: 100%;
+            max-width: 500px;
+            max-height: 94vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+            animation: zoomIn 0.22s ease;
+        }
+        .crop-modal-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 14px 18px;
+            border-bottom: 1px solid var(--border-color);
+            gap: 10px;
+        }
+        .crop-modal-title-wrap {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+        .crop-modal-title {
+            font-size: 16px;
+            font-weight: 800;
+            color: var(--text);
+        }
+        .crop-modal-subtitle {
+            font-size: 11px;
+            font-weight: 600;
+            color: var(--text-tert);
+        }
+        .crop-stage {
+            position: relative;
+            width: 100%;
+            height: 46vh;
+            min-height: 250px;
+            max-height: 380px;
+            background: #121216;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        #crop-canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            touch-action: none;
+        }
+        .crop-controls {
+            padding: 12px 16px 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            background: var(--card-bg);
+            border-top: 1px solid var(--border-color);
+        }
+        .crop-ratio-row {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            overflow-x: auto;
+            padding-bottom: 2px;
+        }
+        .crop-ratio-btn {
+            flex: 1;
+            min-width: 64px;
+            padding: 7px 10px;
+            border-radius: 10px;
+            border: 1px solid var(--border-color);
+            background: var(--bg);
+            color: var(--text-sec);
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            white-space: nowrap;
+        }
+        .crop-ratio-btn.active {
+            background: var(--accent);
+            color: #ffffff;
+            border-color: var(--accent);
+            box-shadow: 0 2px 10px var(--accent-glow);
+        }
+        .crop-tool-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .crop-zoom-wrap {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: var(--bg);
+            padding: 6px 12px;
+            border-radius: 12px;
+            border: 1px solid var(--border-color);
+        }
+        .crop-zoom-wrap input[type="range"] {
+            flex: 1;
+            accent-color: var(--accent);
+            cursor: pointer;
+            height: 4px;
+        }
+        .crop-action-row {
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 8px;
+            margin-top: 2px;
+        }
+        #prod-preview {
+            cursor: pointer;
+            transition: transform 0.15s ease, border-color 0.2s ease;
+        }
+        #prod-preview:hover {
+            border-color: var(--accent) !important;
+            transform: scale(1.02);
+        }
+
+</style>
 </head>
 <body>
     <div class="app">
@@ -2314,21 +2463,23 @@ body {
                     <div style="display: flex; align-items: center; gap: 12px; position: relative;">
                         <button class="btn btn-outline btn-sm" id="btn-prev-photo" style="display:none; position:absolute; left:-15px; border-radius:50%; width:30px; height:30px; padding:0; z-index:10; font-weight:900;">&lt;</button>
                         
-                        <div id="prod-preview" style="width: 92px; height: 92px; border-radius: 10px; background: var(--hover-bg); display: none; align-items: center; justify-content: center; overflow: hidden; border: 1px solid var(--border-color); flex-shrink: 0; position: relative;">
+                        <div id="prod-preview" title="Klik untuk crop / edit foto" style="width: 92px; height: 92px; border-radius: 10px; background: var(--hover-bg); display: none; align-items: center; justify-content: center; overflow: hidden; border: 1px solid var(--border-color); flex-shrink: 0; position: relative;">
                             <img id="prod-preview-img" style="width: 100%; height: 100%; object-fit: cover" />
+                            <span style="position: absolute; top: 4px; left: 4px; background: rgba(0,0,0,0.62); color: #fff; font-size: 10px; padding: 2px 5px; border-radius: 6px; font-weight: 700; pointer-events: none;">&#9986;</span>
                             <span id="photo-indicator" style="position: absolute; bottom: 4px; right: 4px; background: rgba(0,0,0,0.6); color: white; font-size: 10px; padding: 2px 6px; border-radius: 8px; font-weight: bold;">1/1</span>
                         </div>
                         
                         <button class="btn btn-outline btn-sm" id="btn-next-photo" style="display:none; position:absolute; right:150px; border-radius:50%; width:30px; height:30px; padding:0; z-index:10; font-weight:900;">&gt;</button>
                         <div id="drop-text" style="color: var(--text-tert); font-size: 11px; font-weight: 600; line-height: 1.4;">
-                            <span style="font-size: 13px; color: var(--text); font-weight: 700;">Tarik Foto Kemari</span><br>Bisa pilih banyak file sekaligus
+                            <span style="font-size: 13px; color: var(--text); font-weight: 700;">Tarik Foto Kemari</span><br>Bisa pilih banyak file &amp; crop
                         </div>
                     </div>
-                    <div style="display: flex; gap: 8px;">
-                        <button class="btn btn-outline btn-sm" id="btn-prod-upload" style="border-radius: 10px; padding: 6px 12px;">&#128444; Upload</button>
+                    <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+                        <button class="btn btn-outline btn-sm" id="btn-prod-upload" style="border-radius: 10px; padding: 6px 11px;">&#128444; Upload</button>
                         <!-- Tambahkan attribute "multiple" agar bisa pilih banyak gambar -->
                         <input type="file" id="prod-file" multiple style="display: none" accept="image/*" />
-                        <button class="btn btn-outline btn-sm" id="btn-prod-link" style="border-radius: 10px; padding: 6px 12px;">&#128279; Link</button>
+                        <button class="btn btn-outline btn-sm" id="btn-prod-link" style="border-radius: 10px; padding: 6px 11px;">&#128279; Link</button>
+                        <button class="btn btn-outline btn-sm" id="btn-prod-crop-photo" style="border-radius: 10px; padding: 6px 10px; color: var(--accent); border-color: rgba(255, 51, 119, 0.35); background: rgba(255, 51, 119, 0.06); display: none;" title="Potong / Edit Foto Terpilih">&#9986; Crop</button>
                         <button class="btn btn-outline btn-sm" id="btn-prod-del-photo" style="border-radius: 10px; padding: 6px 10px; color: var(--danger); border-color: rgba(255, 59, 48, 0.3); background: rgba(255, 59, 48, 0.05); display: none;" title="Hapus Foto Terpilih">&#128465;</button>
                     </div>
                 </div>
@@ -2812,10 +2963,12 @@ body {
         let formPhotoIndex = 0;
 
         function updatePhotoPreviewUI() {
+            const btnCrop = document.getElementById("btn-prod-crop-photo");
             if (formPhotos.length > 0) {
                 document.getElementById("prod-preview").style.display = "flex";
                 document.getElementById("prod-preview-img").src = formPhotos[formPhotoIndex];
                 document.getElementById("btn-prod-del-photo").style.display = "block";
+                if (btnCrop) btnCrop.style.display = "inline-flex";
                 document.getElementById("photo-indicator").innerText = (formPhotoIndex + 1) + "/" + formPhotos.length;
                 
                 document.getElementById("btn-prev-photo").style.display = formPhotos.length > 1 ? "block" : "none";
@@ -2823,6 +2976,7 @@ body {
             } else {
                 document.getElementById("prod-preview").style.display = "none";
                 document.getElementById("btn-prod-del-photo").style.display = "none";
+                if (btnCrop) btnCrop.style.display = "none";
                 document.getElementById("btn-prev-photo").style.display = "none";
                 document.getElementById("btn-next-photo").style.display = "none";
             }
@@ -3514,6 +3668,20 @@ body {
                     // 3. Render ulang kotak UI Preview
                     updatePhotoPreviewUI();
                     isPhotoCleared = true; 
+                }
+            });
+
+            // Event klik tombol Crop / Edit Foto
+            document.getElementById("btn-prod-crop-photo")?.addEventListener("click", (e) => {
+                e.preventDefault();
+                if (formPhotos.length > 0) {
+                    openCropExistingPhoto(formPhotoIndex);
+                }
+            });
+            document.getElementById("prod-preview")?.addEventListener("click", (e) => {
+                e.preventDefault();
+                if (formPhotos.length > 0) {
+                    openCropExistingPhoto(formPhotoIndex);
                 }
             });
 
@@ -5488,9 +5656,37 @@ body {
         }
 
 
+        function compressImageDataUrl(dataUrl, maxDim = 1200, quality = 0.82) {
+            return new Promise((resolve, reject) => {
+                const img = new Image();
+                img.onload = function () {
+                    let w = img.width, h = img.height;
+                    if (w > h) {
+                        if (w > maxDim) { h = Math.round(h * (maxDim / w)); w = maxDim; }
+                    } else {
+                        if (h > maxDim) { w = Math.round(w * (maxDim / h)); h = maxDim; }
+                    }
+                    const canvas = document.createElement("canvas");
+                    canvas.width = Math.max(1, w);
+                    canvas.height = Math.max(1, h);
+                    const ctx = canvas.getContext("2d");
+                    ctx.fillStyle = "#ffffff";
+                    ctx.fillRect(0, 0, canvas.width, canvas.height);
+                    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                    resolve(canvas.toDataURL("image/jpeg", quality));
+                };
+                img.onerror = () => reject(new Error("Gagal membaca gambar"));
+                img.src = dataUrl;
+            });
+        }
+
         function handleFileUpload(e) {
             const files = e.target.files;
             if (!files || files.length === 0) return;
+
+            // Reset nilai input file agar file yang sama bisa dipilih ulang
+            const fileInputEl = document.getElementById("prod-file");
+            if (fileInputEl) fileInputEl.value = "";
 
             // --- BATAS MAKSIMAL 3 GAMBAR ---
             if (formPhotos.length >= 3) {
@@ -5499,50 +5695,33 @@ body {
             }
 
             const allowedCount = 3 - formPhotos.length;
-            const filesToProcess = Array.from(files).slice(0, allowedCount);
-
-            if (files.length > allowedCount) {
-                showToast(`Hanya memproses ${allowedCount} gambar (Batas Maks 3).`);
-            } else {
-                showToast(`Memproses ${filesToProcess.length} gambar...`);
+            const imageFiles = Array.from(files).filter(f => f.type && f.type.startsWith('image/'));
+            if (imageFiles.length === 0) {
+                showToast("Pilih file gambar yang valid!");
+                return;
             }
-            // -------------------------------
+
+            const filesToProcess = imageFiles.slice(0, allowedCount);
+            if (imageFiles.length > allowedCount) {
+                showToast(`Hanya memproses ${allowedCount} gambar (Batas Maks 3).`);
+            }
 
             const btnSave = document.getElementById("btn-save-product");
             btnSave.disabled = true;
-            btnSave.innerHTML = "⏳ Memproses...";
+            btnSave.innerHTML = "⏳ Membuka Crop...";
 
-            let processed = 0;
-            filesToProcess.forEach(file => {
-                if (!file.type.startsWith('image/')) { processed++; return; }
+            Promise.all(filesToProcess.map(file => new Promise((resolve) => {
                 const reader = new FileReader();
-                reader.onload = function (ev) {
-                    const img = new Image();
-                    img.onload = function() {
-                        const MAX_WIDTH = 1200, MAX_HEIGHT = 1200;
-                        let w = img.width, h = img.height;
-                        if (w > h) { if (w > MAX_WIDTH) { h *= MAX_WIDTH / w; w = MAX_WIDTH; } } 
-                        else { if (h > MAX_HEIGHT) { w *= MAX_HEIGHT / h; h = MAX_HEIGHT; } }
-
-                        const canvas = document.createElement("canvas");
-                        canvas.width = w; canvas.height = h;
-                        const ctx = canvas.getContext("2d");
-                        ctx.drawImage(img, 0, 0, w, h);
-                        
-                        formPhotos.push(canvas.toDataURL("image/jpeg", 0.8));
-                        formPhotoIndex = formPhotos.length - 1;
-                        updatePhotoPreviewUI();
-                        
-                        processed++;
-                        if (processed === filesToProcess.length) {
-                            btnSave.disabled = false;
-                            btnSave.innerHTML = "Simpan";
-                            showToast("Semua gambar siap!");
-                        }
-                    };
-                    img.src = ev.target.result;
-                };
+                reader.onload = (ev) => resolve(ev.target.result);
+                reader.onerror = () => resolve(null);
                 reader.readAsDataURL(file);
+            }))).then(results => {
+                btnSave.disabled = false;
+                btnSave.innerHTML = "Simpan";
+                const validDataUrls = results.filter(Boolean);
+                if (validDataUrls.length > 0) {
+                    startUploadCropQueue(validDataUrls);
+                }
             });
         }
 
@@ -7408,5 +7587,709 @@ async function autoFillOngkir() {
         }
 
     </script>
+
+        <!-- MODAL CROP / EDIT FOTO PRODUK -->
+        <div id="imageCropModal" class="crop-modal-overlay">
+            <div class="crop-modal-card" onclick="event.stopPropagation()">
+                <div class="crop-modal-header">
+                    <div class="crop-modal-title-wrap">
+                        <div class="crop-modal-title">&#9986; Potong Foto Produk</div>
+                        <div class="crop-modal-subtitle" id="crop-modal-subtitle">Geser atau tarik sudut kotak untuk menyesuaikan area foto</div>
+                    </div>
+                    <button type="button" class="close-btn" id="btn-crop-close" title="Tutup">&#10005;</button>
+                </div>
+
+                <div class="crop-stage" id="crop-stage">
+                    <canvas id="crop-canvas"></canvas>
+                </div>
+
+                <div class="crop-controls">
+                    <div class="crop-ratio-row" id="crop-ratio-row">
+                        <button type="button" class="crop-ratio-btn active" data-ratio="1">1:1 Persegi</button>
+                        <button type="button" class="crop-ratio-btn" data-ratio="0.75">3:4 Potret</button>
+                        <button type="button" class="crop-ratio-btn" data-ratio="1.3333333">4:3 Lanskap</button>
+                        <button type="button" class="crop-ratio-btn" data-ratio="free">Bebas</button>
+                    </div>
+
+                    <div class="crop-tool-row">
+                        <div class="crop-zoom-wrap">
+                            <span style="font-size: 12px; font-weight: 700; color: var(--text-sec);">&#128269;</span>
+                            <input type="range" id="crop-zoom-slider" min="1" max="3" step="0.02" value="1" />
+                            <span id="crop-zoom-label" style="font-size: 11px; font-weight: 800; color: var(--text-sec); min-width: 34px; text-align: right;">1.0x</span>
+                        </div>
+                        <button type="button" class="btn btn-outline btn-sm" id="btn-crop-rotate" style="border-radius: 12px; padding: 7px 11px; white-space: nowrap;" title="Putar 90 Derajat">&#8635; Putar</button>
+                        <button type="button" class="btn btn-outline btn-sm" id="btn-crop-reset" style="border-radius: 12px; padding: 7px 10px; white-space: nowrap;" title="Reset Posisi">Reset</button>
+                    </div>
+
+                    <div class="crop-action-row">
+                        <button type="button" class="btn btn-outline btn-sm" id="btn-crop-skip" style="border-radius: 12px; padding: 9px 14px; display: none;">Lewati Crop</button>
+                        <button type="button" class="btn btn-primary btn-sm" id="btn-crop-apply" style="border-radius: 12px; padding: 9px 18px;">&#10003; Terapkan Crop</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <script>
+        /* ==============================================================
+           ENGINE INTERAKTIF CROP FOTO (UPLOAD BARU & EDIT FOTO LAMA)
+           ============================================================== */
+        const cropState = {
+            mode: "upload",          // "upload" | "edit"
+            queue: [],               // Antrean DataURL saat upload multi-foto
+            queueIndex: 0,
+            editPhotoIndex: 0,       // Index pada formPhotos saat mode "edit"
+            rawImg: null,            // HTMLImageElement sumber
+            srcCanvas: null,         // Offscreen canvas setelah rotasi
+            rotation: 0,             // 0, 90, 180, 270
+            zoom: 1,
+            panX: 0,
+            panY: 0,
+            aspectRatio: 1,          // Number (mis. 1, 0.75, 1.333) atau null (Bebas)
+            stageW: 320,
+            stageH: 320,
+            imgRect: { x: 0, y: 0, w: 0, h: 0 },
+            dispScale: 1,
+            cropBox: { x: 40, y: 40, w: 200, h: 200 },
+            dragAction: null,        // "move" | "pan" | "nw" | "ne" | "sw" | "se" | "n" | "s" | "e" | "w"
+            dragStart: { x: 0, y: 0 },
+            startBox: { x: 0, y: 0, w: 0, h: 0 },
+            startPan: { x: 0, y: 0 }
+        };
+
+        function loadImageForCrop(src) {
+            return new Promise((resolve, reject) => {
+                const img = new Image();
+                if (typeof src === "string" && !src.startsWith("data:")) {
+                    img.crossOrigin = "anonymous";
+                }
+                img.onload = () => resolve(img);
+                img.onerror = () => reject(new Error("CORS_OR_LOAD_ERROR"));
+                img.src = src;
+            });
+        }
+
+        function startUploadCropQueue(dataUrls) {
+            cropState.mode = "upload";
+            cropState.queue = dataUrls;
+            cropState.queueIndex = 0;
+            openCurrentQueueCropItem();
+        }
+
+        async function openCurrentQueueCropItem() {
+            if (cropState.queueIndex >= cropState.queue.length || formPhotos.length >= 3) {
+                closeCropModal(false);
+                showToast("Semua foto siap disimpan!");
+                return;
+            }
+            const total = cropState.queue.length;
+            const current = cropState.queueIndex + 1;
+            const subEl = document.getElementById("crop-modal-subtitle");
+            if (subEl) {
+                subEl.textContent = total > 1
+                    ? `Foto ${current} dari ${total} — Sesuaikan area potong atau klik Lewati`
+                    : "Sesuaikan area potong foto atau klik Lewati";
+            }
+            const skipBtn = document.getElementById("btn-crop-skip");
+            if (skipBtn) skipBtn.style.display = "inline-flex";
+
+            try {
+                const img = await loadImageForCrop(cropState.queue[cropState.queueIndex]);
+                openCropModalWithImage(img);
+            } catch (err) {
+                showToast("Gagal memuat gambar untuk dipotong.");
+                cropState.queueIndex++;
+                openCurrentQueueCropItem();
+            }
+        }
+
+        async function openCropExistingPhoto(photoIdx) {
+            if (photoIdx < 0 || photoIdx >= formPhotos.length) return;
+            const targetSrc = formPhotos[photoIdx];
+            if (!targetSrc) return;
+
+            cropState.mode = "edit";
+            cropState.editPhotoIndex = photoIdx;
+
+            const subEl = document.getElementById("crop-modal-subtitle");
+            if (subEl) {
+                subEl.textContent = `Edit Foto ${photoIdx + 1}/${formPhotos.length} — Potong ulang lalu klik Terapkan`;
+            }
+            const skipBtn = document.getElementById("btn-crop-skip");
+            if (skipBtn) skipBtn.style.display = "none";
+
+            try {
+                const img = await loadImageForCrop(targetSrc);
+                openCropModalWithImage(img);
+            } catch (err) {
+                showToast("Link gambar eksternal ini membatasi crop langsung. Silakan upload ulang file fotonya.");
+            }
+        }
+
+        function openCropModalWithImage(img) {
+            cropState.rawImg = img;
+            cropState.rotation = 0;
+            cropState.zoom = 1;
+            cropState.panX = 0;
+            cropState.panY = 0;
+            cropState.aspectRatio = 1;
+
+            document.querySelectorAll("#crop-ratio-row .crop-ratio-btn").forEach(btn => {
+                btn.classList.toggle("active", btn.dataset.ratio === "1");
+            });
+            const slider = document.getElementById("crop-zoom-slider");
+            const label = document.getElementById("crop-zoom-label");
+            if (slider) slider.value = "1";
+            if (label) label.textContent = "1.0x";
+
+            const modal = document.getElementById("imageCropModal");
+            modal.classList.add("active");
+
+            rebuildRotatedSource();
+            requestAnimationFrame(() => {
+                resizeCropCanvas();
+                initCropBox();
+                renderCropCanvas();
+            });
+        }
+
+        function closeCropModal(cancelQueue = true) {
+            const modal = document.getElementById("imageCropModal");
+            if (modal) modal.classList.remove("active");
+            if (cancelQueue) {
+                cropState.queue = [];
+                cropState.queueIndex = 0;
+            }
+            cropState.rawImg = null;
+            cropState.srcCanvas = null;
+        }
+
+        function rebuildRotatedSource() {
+            const img = cropState.rawImg;
+            if (!img) return;
+            const rot = ((cropState.rotation % 360) + 360) % 360;
+            const swap = rot === 90 || rot === 270;
+            const cw = swap ? img.height : img.width;
+            const ch = swap ? img.width : img.height;
+
+            const off = document.createElement("canvas");
+            off.width = cw;
+            off.height = ch;
+            const octx = off.getContext("2d");
+            octx.translate(cw / 2, ch / 2);
+            octx.rotate((rot * Math.PI) / 180);
+            octx.drawImage(img, -img.width / 2, -img.height / 2);
+            cropState.srcCanvas = off;
+        }
+
+        function resizeCropCanvas() {
+            const stage = document.getElementById("crop-stage");
+            const canvas = document.getElementById("crop-canvas");
+            if (!stage || !canvas) return;
+            const rect = stage.getBoundingClientRect();
+            const w = Math.max(240, Math.floor(rect.width));
+            const h = Math.max(240, Math.floor(rect.height));
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+            cropState.stageW = w;
+            cropState.stageH = h;
+            canvas.width = w * dpr;
+            canvas.height = h * dpr;
+            const ctx = canvas.getContext("2d");
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+
+        function updateImagePlacement() {
+            if (!cropState.srcCanvas) return;
+            const srcW = cropState.srcCanvas.width;
+            const srcH = cropState.srcCanvas.height;
+            const pad = 28;
+            const availW = Math.max(80, cropState.stageW - pad * 2);
+            const availH = Math.max(80, cropState.stageH - pad * 2);
+            const baseScale = Math.min(availW / srcW, availH / srcH);
+            const dispScale = baseScale * cropState.zoom;
+
+            const imgW = srcW * dispScale;
+            const imgH = srcH * dispScale;
+
+            // Batasi pan agar gambar tetap menutupi kotak crop
+            const maxPanX = Math.max(0, (imgW - cropState.cropBox.w) / 2);
+            const maxPanY = Math.max(0, (imgH - cropState.cropBox.h) / 2);
+            cropState.panX = Math.max(-maxPanX, Math.min(maxPanX, cropState.panX));
+            cropState.panY = Math.max(-maxPanY, Math.min(maxPanY, cropState.panY));
+
+            const imgX = (cropState.stageW - imgW) / 2 + cropState.panX;
+            const imgY = (cropState.stageH - imgH) / 2 + cropState.panY;
+
+            cropState.dispScale = dispScale;
+            cropState.imgRect = { x: imgX, y: imgY, w: imgW, h: imgH };
+        }
+
+        function initCropBox() {
+            cropState.panX = 0;
+            cropState.panY = 0;
+            // Hitung rect awal gambar dengan kotak sementara
+            cropState.cropBox = { x: 0, y: 0, w: 40, h: 40 };
+            updateImagePlacement();
+
+            const { x, y, w, h } = cropState.imgRect;
+            const factor = 0.84;
+            let boxW = w * factor;
+            let boxH = h * factor;
+
+            if (cropState.aspectRatio) {
+                const ar = cropState.aspectRatio;
+                if (boxW / boxH > ar) {
+                    boxW = boxH * ar;
+                } else {
+                    boxH = boxW / ar;
+                }
+            }
+
+            cropState.cropBox = {
+                x: x + (w - boxW) / 2,
+                y: y + (h - boxH) / 2,
+                w: Math.max(44, boxW),
+                h: Math.max(44, boxH)
+            };
+            updateImagePlacement();
+        }
+
+        function setCropAspectRatio(ratioVal) {
+            cropState.aspectRatio = ratioVal === "free" ? null : parseFloat(ratioVal);
+            if (!cropState.srcCanvas) return;
+
+            const { x: ix, y: iy, w: iw, h: ih } = cropState.imgRect;
+            const b = cropState.cropBox;
+            const cx = b.x + b.w / 2;
+            const cy = b.y + b.h / 2;
+
+            if (cropState.aspectRatio) {
+                const ar = cropState.aspectRatio;
+                let newW = b.w;
+                let newH = newW / ar;
+                if (newH > ih) {
+                    newH = ih;
+                    newW = newH * ar;
+                }
+                if (newW > iw) {
+                    newW = iw;
+                    newH = newW / ar;
+                }
+                newW = Math.max(44, newW);
+                newH = Math.max(44, newH);
+                let newX = Math.max(ix, Math.min(ix + iw - newW, cx - newW / 2));
+                let newY = Math.max(iy, Math.min(iy + ih - newH, cy - newH / 2));
+                cropState.cropBox = { x: newX, y: newY, w: newW, h: newH };
+            }
+            updateImagePlacement();
+            renderCropCanvas();
+        }
+
+        function renderCropCanvas() {
+            const canvas = document.getElementById("crop-canvas");
+            if (!canvas || !cropState.srcCanvas) return;
+            const ctx = canvas.getContext("2d");
+            const { stageW, stageH, imgRect, cropBox } = cropState;
+
+            ctx.clearRect(0, 0, stageW, stageH);
+
+            // 1. Gambar foto sumber
+            ctx.drawImage(cropState.srcCanvas, imgRect.x, imgRect.y, imgRect.w, imgRect.h);
+
+            // 2. Mask gelap di luar kotak crop
+            ctx.save();
+            ctx.fillStyle = "rgba(0, 0, 0, 0.62)";
+            ctx.beginPath();
+            ctx.rect(0, 0, stageW, stageH);
+            ctx.rect(cropBox.x, cropBox.y, cropBox.w, cropBox.h);
+            ctx.fill("evenodd");
+            ctx.restore();
+
+            // 3. Garis tepi kotak crop
+            ctx.strokeStyle = "#ffffff";
+            ctx.lineWidth = 1.75;
+            ctx.strokeRect(cropBox.x, cropBox.y, cropBox.w, cropBox.h);
+
+            // 4. Garis bantu Rule of Thirds (3x3)
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.35)";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            for (let i = 1; i <= 2; i++) {
+                const vx = cropBox.x + (cropBox.w * i) / 3;
+                const hy = cropBox.y + (cropBox.h * i) / 3;
+                ctx.moveTo(vx, cropBox.y);
+                ctx.lineTo(vx, cropBox.y + cropBox.h);
+                ctx.moveTo(cropBox.x, hy);
+                ctx.lineTo(cropBox.x + cropBox.w, hy);
+            }
+            ctx.stroke();
+
+            // 5. Handle sudut (L-bracket warna aksen pink) & titik tengah sisi
+            const accentColor = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#ff3377";
+            const arm = Math.min(18, cropBox.w * 0.25, cropBox.h * 0.25);
+            ctx.strokeStyle = accentColor;
+            ctx.lineWidth = 3.5;
+            ctx.lineCap = "round";
+
+            const x1 = cropBox.x, y1 = cropBox.y;
+            const x2 = cropBox.x + cropBox.w, y2 = cropBox.y + cropBox.h;
+
+            ctx.beginPath();
+            // Kiri Atas
+            ctx.moveTo(x1, y1 + arm); ctx.lineTo(x1, y1); ctx.lineTo(x1 + arm, y1);
+            // Kanan Atas
+            ctx.moveTo(x2 - arm, y1); ctx.lineTo(x2, y1); ctx.lineTo(x2, y1 + arm);
+            // Kiri Bawah
+            ctx.moveTo(x1, y2 - arm); ctx.lineTo(x1, y2); ctx.lineTo(x1 + arm, y2);
+            // Kanan Bawah
+            ctx.moveTo(x2 - arm, y2); ctx.lineTo(x2, y2); ctx.lineTo(x2, y2 - arm);
+            ctx.stroke();
+
+            // Pegangan sisi tengah (pill putih)
+            ctx.fillStyle = "#ffffff";
+            const midX = (x1 + x2) / 2;
+            const midY = (y1 + y2) / 2;
+            ctx.fillRect(midX - 10, y1 - 2, 20, 4);
+            ctx.fillRect(midX - 10, y2 - 2, 20, 4);
+            ctx.fillRect(x1 - 2, midY - 10, 4, 20);
+            ctx.fillRect(x2 - 2, midY - 10, 4, 20);
+        }
+
+        function detectCropHit(px, py) {
+            const b = cropState.cropBox;
+            const r = 22; // Radius sentuh jari yang nyaman di HP
+            const x1 = b.x, y1 = b.y, x2 = b.x + b.w, y2 = b.y + b.h;
+            const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+
+            if (Math.hypot(px - x1, py - y1) <= r) return "nw";
+            if (Math.hypot(px - x2, py - y1) <= r) return "ne";
+            if (Math.hypot(px - x1, py - y2) <= r) return "sw";
+            if (Math.hypot(px - x2, py - y2) <= r) return "se";
+
+            if (Math.abs(px - mx) <= r && Math.abs(py - y1) <= r) return "n";
+            if (Math.abs(px - mx) <= r && Math.abs(py - y2) <= r) return "s";
+            if (Math.abs(px - x1) <= r && Math.abs(py - my) <= r) return "w";
+            if (Math.abs(px - x2) <= r && Math.abs(py - my) <= r) return "e";
+
+            if (px >= x1 && px <= x2 && py >= y1 && py <= y2) return "move";
+            if (cropState.zoom > 1) return "pan";
+            return null;
+        }
+
+        function applyCropResize(action, dx, dy) {
+            const sb = cropState.startBox;
+            const ir = cropState.imgRect;
+            const minSize = 44;
+            const ar = cropState.aspectRatio;
+
+            if (action === "move") {
+                const nx = Math.max(ir.x, Math.min(ir.x + ir.w - sb.w, sb.x + dx));
+                const ny = Math.max(ir.y, Math.min(ir.y + ir.h - sb.h, sb.y + dy));
+                cropState.cropBox = { x: nx, y: ny, w: sb.w, h: sb.h };
+                return;
+            }
+
+            if (action === "pan") {
+                cropState.panX = cropState.startPan.x + dx;
+                cropState.panY = cropState.startPan.y + dy;
+                updateImagePlacement();
+                // Pastikan kotak crop tetap di dalam imgRect baru
+                const nir = cropState.imgRect;
+                cropState.cropBox.x = Math.max(nir.x, Math.min(nir.x + nir.w - cropState.cropBox.w, cropState.cropBox.x));
+                cropState.cropBox.y = Math.max(nir.y, Math.min(nir.y + nir.h - cropState.cropBox.h, cropState.cropBox.y));
+                return;
+            }
+
+            let left = sb.x;
+            let top = sb.y;
+            let right = sb.x + sb.w;
+            let bottom = sb.y + sb.h;
+
+            if (action.includes("w")) left = Math.max(ir.x, Math.min(right - minSize, sb.x + dx));
+            if (action.includes("e")) right = Math.min(ir.x + ir.w, Math.max(left + minSize, sb.x + sb.w + dx));
+            if (action.includes("n")) top = Math.max(ir.y, Math.min(bottom - minSize, sb.y + dy));
+            if (action.includes("s")) bottom = Math.min(ir.y + ir.h, Math.max(top + minSize, sb.y + sb.h + dy));
+
+            let w = right - left;
+            let h = bottom - top;
+
+            if (ar) {
+                if (action === "n" || action === "s") {
+                    w = h * ar;
+                    const cx = sb.x + sb.w / 2;
+                    left = cx - w / 2;
+                    right = cx + w / 2;
+                    if (left < ir.x) { left = ir.x; right = left + w; }
+                    if (right > ir.x + ir.w) { right = ir.x + ir.w; left = right - w; }
+                    if (left < ir.x) {
+                        left = ir.x;
+                        w = ir.w;
+                        h = w / ar;
+                        if (action === "n") top = bottom - h; else bottom = top + h;
+                    }
+                } else if (action === "w" || action === "e") {
+                    h = w / ar;
+                    const cy = sb.y + sb.h / 2;
+                    top = cy - h / 2;
+                    bottom = cy + h / 2;
+                    if (top < ir.y) { top = ir.y; bottom = top + h; }
+                    if (bottom > ir.y + ir.h) { bottom = ir.y + ir.h; top = bottom - h; }
+                    if (top < ir.y) {
+                        top = ir.y;
+                        h = ir.h;
+                        w = h * ar;
+                        if (action === "w") left = right - w; else right = left + w;
+                    }
+                } else {
+                    // Sudut (nw, ne, sw, se)
+                    if (w / h > ar) {
+                        w = h * ar;
+                    } else {
+                        h = w / ar;
+                    }
+                    if (action.includes("w")) left = right - w; else right = left + w;
+                    if (action.includes("n")) top = bottom - h; else bottom = top + h;
+
+                    // Clamp ulang terhadap batas gambar sambil mempertahankan rasio
+                    if (left < ir.x) {
+                        left = ir.x;
+                        w = right - left;
+                        h = w / ar;
+                        if (action.includes("n")) top = bottom - h; else bottom = top + h;
+                    }
+                    if (right > ir.x + ir.w) {
+                        right = ir.x + ir.w;
+                        w = right - left;
+                        h = w / ar;
+                        if (action.includes("n")) top = bottom - h; else bottom = top + h;
+                    }
+                    if (top < ir.y) {
+                        top = ir.y;
+                        h = bottom - top;
+                        w = h * ar;
+                        if (action.includes("w")) left = right - w; else right = left + w;
+                    }
+                    if (bottom > ir.y + ir.h) {
+                        bottom = ir.y + ir.h;
+                        h = bottom - top;
+                        w = h * ar;
+                        if (action.includes("w")) left = right - w; else right = left + w;
+                    }
+                }
+            }
+
+            cropState.cropBox = {
+                x: left,
+                y: top,
+                w: Math.max(minSize, right - left),
+                h: Math.max(minSize, bottom - top)
+            };
+        }
+
+        function exportCroppedDataUrl() {
+            const { srcCanvas, imgRect, dispScale, cropBox } = cropState;
+            if (!srcCanvas) return null;
+
+            const sx = Math.max(0, Math.round((cropBox.x - imgRect.x) / dispScale));
+            const sy = Math.max(0, Math.round((cropBox.y - imgRect.y) / dispScale));
+            const sw = Math.max(1, Math.min(srcCanvas.width - sx, Math.round(cropBox.w / dispScale)));
+            const sh = Math.max(1, Math.min(srcCanvas.height - sy, Math.round(cropBox.h / dispScale)));
+
+            const MAX_DIM = 1200;
+            let outW = sw;
+            let outH = sh;
+            if (outW > outH) {
+                if (outW > MAX_DIM) { outH = Math.round(outH * (MAX_DIM / outW)); outW = MAX_DIM; }
+            } else {
+                if (outH > MAX_DIM) { outW = Math.round(outW * (MAX_DIM / outH)); outH = MAX_DIM; }
+            }
+
+            const outCanvas = document.createElement("canvas");
+            outCanvas.width = Math.max(1, outW);
+            outCanvas.height = Math.max(1, outH);
+            const octx = outCanvas.getContext("2d");
+            octx.fillStyle = "#ffffff";
+            octx.fillRect(0, 0, outCanvas.width, outCanvas.height);
+            octx.drawImage(srcCanvas, sx, sy, sw, sh, 0, 0, outCanvas.width, outCanvas.height);
+            return outCanvas.toDataURL("image/jpeg", 0.85);
+        }
+
+        // Inisialisasi Listener Modal Crop
+        (function initCropModalListeners() {
+            const canvas = document.getElementById("crop-canvas");
+            if (!canvas) return;
+
+            canvas.addEventListener("pointerdown", (e) => {
+                if (!cropState.srcCanvas) return;
+                const rect = canvas.getBoundingClientRect();
+                const px = e.clientX - rect.left;
+                const py = e.clientY - rect.top;
+                const hit = detectCropHit(px, py);
+                if (!hit) return;
+
+                cropState.dragAction = hit;
+                cropState.dragStart = { x: px, y: py };
+                cropState.startBox = { ...cropState.cropBox };
+                cropState.startPan = { x: cropState.panX, y: cropState.panY };
+                canvas.setPointerCapture(e.pointerId);
+            });
+
+            canvas.addEventListener("pointermove", (e) => {
+                if (!cropState.srcCanvas) return;
+                const rect = canvas.getBoundingClientRect();
+                const px = e.clientX - rect.left;
+                const py = e.clientY - rect.top;
+
+                if (!cropState.dragAction) {
+                    const hoverHit = detectCropHit(px, py);
+                    const cursorMap = {
+                        nw: "nwse-resize", se: "nwse-resize",
+                        ne: "nesw-resize", sw: "nesw-resize",
+                        n: "ns-resize", s: "ns-resize",
+                        e: "ew-resize", w: "ew-resize",
+                        move: "move", pan: "grab"
+                    };
+                    canvas.style.cursor = cursorMap[hoverHit] || "default";
+                    return;
+                }
+
+                const dx = px - cropState.dragStart.x;
+                const dy = py - cropState.dragStart.y;
+                applyCropResize(cropState.dragAction, dx, dy);
+                renderCropCanvas();
+            });
+
+            const endPointerDrag = (e) => {
+                if (cropState.dragAction) {
+                    cropState.dragAction = null;
+                    try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+                }
+            };
+            canvas.addEventListener("pointerup", endPointerDrag);
+            canvas.addEventListener("pointercancel", endPointerDrag);
+
+            // Zoom dengan scroll mouse di laptop/desktop
+            canvas.addEventListener("wheel", (e) => {
+                e.preventDefault();
+                const slider = document.getElementById("crop-zoom-slider");
+                if (!slider) return;
+                const delta = e.deltaY < 0 ? 0.08 : -0.08;
+                const nextZoom = Math.max(1, Math.min(3, cropState.zoom + delta));
+                slider.value = nextZoom.toFixed(2);
+                slider.dispatchEvent(new Event("input"));
+            }, { passive: false });
+
+            // Tombol Preset Rasio
+            document.querySelectorAll("#crop-ratio-row .crop-ratio-btn").forEach(btn => {
+                btn.addEventListener("click", () => {
+                    document.querySelectorAll("#crop-ratio-row .crop-ratio-btn").forEach(b => b.classList.remove("active"));
+                    btn.classList.add("active");
+                    setCropAspectRatio(btn.dataset.ratio);
+                });
+            });
+
+            // Slider Zoom
+            document.getElementById("crop-zoom-slider")?.addEventListener("input", (e) => {
+                cropState.zoom = parseFloat(e.target.value) || 1;
+                const label = document.getElementById("crop-zoom-label");
+                if (label) label.textContent = cropState.zoom.toFixed(1) + "x";
+                updateImagePlacement();
+                // Pastikan cropBox tidak melebihi ukuran gambar saat di-zoom out
+                const ir = cropState.imgRect;
+                if (cropState.cropBox.w > ir.w || cropState.cropBox.h > ir.h) {
+                    const scaleDown = Math.min(ir.w / cropState.cropBox.w, ir.h / cropState.cropBox.h);
+                    cropState.cropBox.w *= scaleDown;
+                    cropState.cropBox.h *= scaleDown;
+                }
+                cropState.cropBox.x = Math.max(ir.x, Math.min(ir.x + ir.w - cropState.cropBox.w, cropState.cropBox.x));
+                cropState.cropBox.y = Math.max(ir.y, Math.min(ir.y + ir.h - cropState.cropBox.h, cropState.cropBox.y));
+                renderCropCanvas();
+            });
+
+            // Tombol Putar 90 Derajat
+            document.getElementById("btn-crop-rotate")?.addEventListener("click", () => {
+                cropState.rotation = (cropState.rotation + 90) % 360;
+                rebuildRotatedSource();
+                initCropBox();
+                renderCropCanvas();
+            });
+
+            // Tombol Reset
+            document.getElementById("btn-crop-reset")?.addEventListener("click", () => {
+                cropState.rotation = 0;
+                cropState.zoom = 1;
+                cropState.panX = 0;
+                cropState.panY = 0;
+                const slider = document.getElementById("crop-zoom-slider");
+                const label = document.getElementById("crop-zoom-label");
+                if (slider) slider.value = "1";
+                if (label) label.textContent = "1.0x";
+                rebuildRotatedSource();
+                initCropBox();
+                renderCropCanvas();
+            });
+
+            // Tombol Tutup (X)
+            document.getElementById("btn-crop-close")?.addEventListener("click", () => {
+                closeCropModal(true);
+            });
+
+            // Tombol Lewati Crop (saat upload tanpa potong)
+            document.getElementById("btn-crop-skip")?.addEventListener("click", async () => {
+                if (cropState.mode !== "upload") return;
+                const rawUrl = cropState.queue[cropState.queueIndex];
+                try {
+                    const compressed = await compressImageDataUrl(rawUrl, 1200, 0.8);
+                    if (formPhotos.length < 3) {
+                        formPhotos.push(compressed);
+                        formPhotoIndex = formPhotos.length - 1;
+                        isPhotoCleared = false;
+                        updatePhotoPreviewUI();
+                    }
+                } catch (err) {
+                    console.error(err);
+                }
+                cropState.queueIndex++;
+                openCurrentQueueCropItem();
+            });
+
+            // Tombol Terapkan Crop
+            document.getElementById("btn-crop-apply")?.addEventListener("click", () => {
+                const croppedDataUrl = exportCroppedDataUrl();
+                if (!croppedDataUrl) return;
+
+                if (cropState.mode === "upload") {
+                    if (formPhotos.length < 3) {
+                        formPhotos.push(croppedDataUrl);
+                        formPhotoIndex = formPhotos.length - 1;
+                        isPhotoCleared = false;
+                        updatePhotoPreviewUI();
+                    }
+                    cropState.queueIndex++;
+                    openCurrentQueueCropItem();
+                } else if (cropState.mode === "edit") {
+                    const idx = cropState.editPhotoIndex;
+                    if (idx >= 0 && idx < formPhotos.length) {
+                        formPhotos[idx] = croppedDataUrl;
+                        formPhotoIndex = idx;
+                        isPhotoCleared = false;
+                        updatePhotoPreviewUI();
+                        showToast("✂️ Foto berhasil dipotong!");
+                    }
+                    closeCropModal(true);
+                }
+            });
+
+            // Responsif saat orientasi HP / ukuran layar berubah
+            window.addEventListener("resize", () => {
+                if (document.getElementById("imageCropModal")?.classList.contains("active") && cropState.srcCanvas) {
+                    resizeCropCanvas();
+                    initCropBox();
+                    renderCropCanvas();
+                }
+            });
+        })();
+        </script>
+
 </body>
 </html>
