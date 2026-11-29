@@ -5424,6 +5424,12 @@ body {
         }
                 
         function openAddProduct() {
+            const btnSave = document.getElementById("btn-save-product");
+            if (btnSave) {
+                btnSave.disabled = false;
+                btnSave.innerHTML = "Simpan";
+            }
+            
             editingProductId = null;
             document.getElementById("product-modal-title").textContent = "+ Tambah Produk";
             ["prod-sku","prod-sku-var","prod-barcode", "prod-name", "prod-modal", "prod-supplier", "prod-link-ghani-utama", "prod-link-ghani-var", "prod-link-nasma-utama", "prod-link-nasma-var"].forEach(id => document.getElementById(id).value = "");
@@ -5572,7 +5578,13 @@ body {
 
         }
 
+        function generateProductId() {
+            const rand = Math.random().toString(36).substring(2, 6).toUpperCase();
+            return "PROD_" + Date.now() + "_" + rand;
+        }
+
         function saveProduct() {
+        try {
             const name = document.getElementById("prod-name").value.trim();
             const inputModal = document.getElementById("prod-modal").value;
             const inputStock = document.getElementById("prod-stock").value;
@@ -5762,6 +5774,10 @@ body {
                     ? (queuePos > 1 ? `⚡ Tersimpan! Antrean background ke-${queuePos}...` : "⚡ Tersimpan! Mengunggah di latar belakang...")
                     : `📴 Tersimpan lokal (Antrean ke-${queuePos})`
             );
+        } catch (err) { console.error("Error saat saveProduct:", err);
+            alert("Gagal menyimpan produk: " + err.message);
+            }
+        
         }
 
         // Optimasi ukuran kompresi gambar agar upload ke Drive 3x lebih cepat & hemat kuota
