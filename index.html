@@ -1901,6 +1901,9 @@ body {
                     <span id="badge-settings" style="display: none; position: absolute; top: -4px; right: -4px; background: var(--danger); color: white; font-size: 10px; font-weight: bold; width: 18px; height: 18px; border-radius: 50%; align-items: center; justify-content: center; box-shadow: 0 2px 5px rgba(255,59,48,0.5);">0</span>
                 </button>
                 <span class="brand">Maryn</span>
+                <span id="bg-sync-badge" style="display: none; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 800; background: rgba(255, 51, 119, 0.12); color: var(--accent); border: 1px solid var(--border-color); white-space: nowrap;">
+                    ⏳ Sync 0
+                </span>
             </div>
 
             <button type="button" id="btn-refresh-data" class="btn-refresh-data" onclick="refreshAppData()" title="Muat ulang data terbaru dari server">
@@ -3036,12 +3039,53 @@ body {
         
 
         // ==========================================
-        // OFFLINE-FIRST SYNC SYSTEM
+        // OFFLINE-FIRST & FIFO BACKGROUND QUEUE SYSTEM
         // ==========================================
         let syncQueue = JSON.parse(localStorage.getItem("maryn_sync_queue")) || [];
         let isSyncingQueue = false;
 
-        // Helper untuk memperbaiki link foto lama (drive.google.com) & membuang string kosong
+        // Helper aman agar tidak crash jika localStorage penuh (batas 5MB HP/WebView)
+        function safeSaveStorage(key, value) {
+            try {
+                localStorage.setItem(key, JSON.stringify(value));
+                return true;
+            } catch (err) {
+                console.warn("Storage penuh untuk key:", key, err);
+                if (key === "maryn_products" && Array.isArray(value)) {
+                    // Simpan versi ringan tanpa Base64 ke localStorage; gambar penuh tetap aman di RAM & syncQueue
+                    const liteProducts = value.map(item => {
+                        if (typeof item.photo === "string" && item.photo.includes("data:image")) {
+                            const urlsOnly = normalizePhotoList(item.photo).filter(u => !u.startsWith("data:image"));
+                            return { ...item, photo: JSON.stringify(urlsOnly) };
+                        }
+                        return item;
+                    });
+                    try {
+                        localStorage.setItem(key, JSON.stringify(liteProducts));
+                    } catch (e2) {
+                        console.error("Gagal menyimpan liteProducts:", e2);
+                    }
+                }
+                return false;
+            }
+        }
+
+        // Perbarui indikator antrean di header (non-blocking)
+        function updateSyncStatusUI() {
+            const badge = document.getElementById("bg-sync-badge");
+            if (!badge) return;
+
+            if (syncQueue.length > 0) {
+                badge.style.display = "inline-flex";
+                badge.innerHTML = navigator.onLine
+                    ? `⏳ Upload (${syncQueue.length})`
+                    : `📴 Antre (${syncQueue.length})`;
+            } else {
+                badge.style.display = "none";
+            }
+        }
+
+        // Helper untuk memperbaiki link foto lama & membuang string kosong
         function normalizePhotoList(rawPhoto) {
             if (!rawPhoto) return [];
             let list = [];
@@ -3056,7 +3100,6 @@ body {
                     if (typeof url !== "string") return "";
                     url = url.trim();
                     if (!url) return "";
-                    // Ubah format lama drive.google.com/uc?id=XXX atau /file/d/XXX menjadi lh3
                     if (url.includes("drive.google.com")) {
                         let matchId = url.match(/[-\w]{25,}/);
                         if (matchId) return "https://lh3.googleusercontent.com/d/" + matchId[0];
@@ -3066,72 +3109,198 @@ body {
                 .filter(Boolean);
         }
 
-        // Fungsi untuk menyimpan antrean saat offline
+        // Masukkan tugas ke belakang antrean (FIFO) dan jalankan worker latar belakang
         function enqueueSync(type, data) {
-            syncQueue.push({ type, data, timestamp: Date.now() });
-            localStorage.setItem("maryn_sync_queue", JSON.stringify(syncQueue));
-            processSyncQueue(); // Coba sync langsung jika online
+            const queueItem = {
+                queueId: "Q_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+                type,
+                data: JSON.parse(JSON.stringify(data)),
+                timestamp: Date.now()
+            };
+            syncQueue.push(queueItem);
+            safeSaveStorage("maryn_sync_queue", syncQueue);
+            updateSyncStatusUI();
+            processSyncQueue();
         }
 
+        // Upload foto Base64 di latar belakang untuk 1 item antrean, lalu ganti dengan URL Drive
+        async function uploadPendingPhotosInQueueItem(queueItem) {
+            if (!queueItem || !queueItem.data) return;
+            if (queueItem.type !== "ADD_PRODUCT" && queueItem.type !== "EDIT_PRODUCT") return;
 
+            let photoList = Array.isArray(queueItem.data.photos)
+                ? [...queueItem.data.photos]
+                : normalizePhotoList(queueItem.data.photo);
 
-        async function processSyncQueue() {
-            if (!navigator.onLine || syncQueue.length === 0 || isSyncingQueue) return;
-            
-            isSyncingQueue = true;
-            // Ambil snapshot antrean saat ini dan langsung hapus dari queue agar tidak terkirim 2x
-            const batchToSend = [...syncQueue];
-            syncQueue = [];
-            localStorage.setItem("maryn_sync_queue", JSON.stringify(syncQueue));
+            let hasChanged = false;
+            const base64ToDriveMap = {};
 
-            try {
-                const response = await fetch(GOOGLE_SCRIPT_URL, {
-                    method: "POST",
-                    headers: { "Content-Type": "text/plain;charset=utf-8" },
-                    redirect: "follow",
-                    body: JSON.stringify({ action: "SYNC", payload: batchToSend, user: currentUserEmail })
-                });
-                const result = await response.json();
-                
-                if (result.status === "success") {
-                    showToast("✅ Data berhasil disinkronisasi ke Google Sheets!");
-                } else {
-                    // Kembalikan ke antrean jika server menolak
-                    syncQueue = [...batchToSend, ...syncQueue];
-                    localStorage.setItem("maryn_sync_queue", JSON.stringify(syncQueue));
-                    console.error("Error dari server:", result.message);
+            for (let i = 0; i < photoList.length; i++) {
+                const currentPhoto = photoList[i];
+                if (typeof currentPhoto === "string" && currentPhoto.startsWith("data:image")) {
+                    const mimeType = currentPhoto.split(";")[0].split(":")[1];
+                    const base64Data = currentPhoto.split(",")[1];
+                    const filename = "MARYN_" + Date.now() + "_" + i;
+
+                    const uploadRes = await fetch(GOOGLE_SCRIPT_URL, {
+                        method: "POST",
+                        headers: { "Content-Type": "text/plain;charset=utf-8" },
+                        redirect: "follow",
+                        body: JSON.stringify({
+                            action: "UPLOAD_IMAGE",
+                            filename,
+                            mimeType,
+                            base64Data
+                        })
+                    });
+
+                    if (!uploadRes.ok) {
+                        throw new Error("HTTP gagal saat upload foto ke-" + (i + 1));
+                    }
+
+                    const uploadResult = await uploadRes.json();
+                    if (uploadResult.status === "success" && uploadResult.url) {
+                        base64ToDriveMap[currentPhoto] = uploadResult.url;
+                        photoList[i] = uploadResult.url;
+                        hasChanged = true;
+
+                        // Simpan progres foto yang sudah terunggah agar jika putus koneksi tidak upload ulang
+                        queueItem.data.photos = photoList;
+                        queueItem.data.photo = JSON.stringify(photoList);
+                        safeSaveStorage("maryn_sync_queue", syncQueue);
+                    } else {
+                        throw new Error(uploadResult.message || "Gagal mendapatkan URL foto dari Drive");
+                    }
                 }
-            } catch (e) {
-                // Kembalikan ke antrean jika jaringan terputus di tengah jalan
-                syncQueue = [...batchToSend, ...syncQueue];
-                localStorage.setItem("maryn_sync_queue", JSON.stringify(syncQueue));
-                console.error("Sync gagal, akan dicoba lagi nanti", e);
-            } finally {
-                isSyncingQueue = false;
-                // Jika ada antrean baru masuk selama proses fetch tadi, jalankan lagi
-                if (syncQueue.length > 0) processSyncQueue();
+            }
+
+            if (hasChanged) {
+                queueItem.data.photos = photoList;
+                queueItem.data.photo = JSON.stringify(photoList);
+
+                // 1. Perbarui state produk di memori & localStorage dengan URL Google Drive permanen
+                const prodIdx = products.findIndex(p => p.id === queueItem.data.id);
+                if (prodIdx > -1) {
+                    products[prodIdx].photo = JSON.stringify(photoList);
+                    products[prodIdx].photos = photoList;
+                    safeSaveStorage("maryn_products", products);
+                }
+
+                // 2. Jika ada antrean EDIT_PRODUCT berikutnya untuk produk yang sama, perbarui juga URL fotonya
+                syncQueue.forEach((laterItem, idx) => {
+                    if (idx > 0 && laterItem.data && laterItem.data.id === queueItem.data.id) {
+                        let laterPhotos = Array.isArray(laterItem.data.photos)
+                            ? laterItem.data.photos
+                            : normalizePhotoList(laterItem.data.photo);
+
+                        laterPhotos = laterPhotos.map(u => base64ToDriveMap[u] || u);
+                        laterItem.data.photos = laterPhotos;
+                        laterItem.data.photo = JSON.stringify(laterPhotos);
+                    }
+                });
+                safeSaveStorage("maryn_sync_queue", syncQueue);
             }
         }
 
-        // Fungsi Fetch Data Utama dari Google Sheets
+        // Worker Latar Belakang: Memproses antrean satu per satu secara berurutan (FIFO)
+        async function processSyncQueue() {
+            updateSyncStatusUI();
+            if (!navigator.onLine || syncQueue.length === 0 || isSyncingQueue) return;
+
+            isSyncingQueue = true;
+            updateSyncStatusUI();
+
+            try {
+                while (navigator.onLine && syncQueue.length > 0) {
+                    // Selalu ambil elemen paling depan (index 0) tanpa menghapusnya sebelum sukses
+                    const currentItem = syncQueue[0];
+
+                    // Tahap 1: Jika ada foto Base64 pada item ini, upload dulu satu per satu ke Drive
+                    await uploadPendingPhotosInQueueItem(currentItem);
+
+                    // Tahap 2: Kirim 1 item ini ke Google Sheets agar urutan input terjaga
+                    const response = await fetch(GOOGLE_SCRIPT_URL, {
+                        method: "POST",
+                        headers: { "Content-Type": "text/plain;charset=utf-8" },
+                        redirect: "follow",
+                        body: JSON.stringify({
+                            action: "SYNC",
+                            payload: [currentItem],
+                            user: currentUserEmail
+                        })
+                    });
+
+                    if (!response.ok) {
+                        throw new Error(`HTTP error! status: ${response.status}`);
+                    }
+
+                    const result = await response.json();
+                    if (result.status !== "success") {
+                        throw new Error(result.message || "Server menolak sinkronisasi item");
+                    }
+
+                    // Tahap 3: Sukses! Keluarkan item paling depan dari antrean, lalu lanjut ke antrean berikutnya
+                    syncQueue.shift();
+                    safeSaveStorage("maryn_sync_queue", syncQueue);
+                    updateSyncStatusUI();
+
+                    if (syncQueue.length === 0) {
+                        showToast("✅ Semua data & foto selesai tersimpan ke Cloud!");
+                    }
+                }
+            } catch (e) {
+                console.warn("Antrean latar belakang dijeda sementara, akan dicoba ulang:", e);
+            } finally {
+                isSyncingQueue = false;
+                updateSyncStatusUI();
+            }
+        }
+
+        // Gabungkan data antrean yang belum terkirim agar tidak tertimpa saat user menekan tombol Refresh
+        function applyPendingQueueToLocalState() {
+            if (!syncQueue || syncQueue.length === 0) return;
+
+            syncQueue.forEach(item => {
+                if (!item || !item.data) return;
+
+                if (item.type === "ADD_PRODUCT") {
+                    const idx = products.findIndex(p => p.id === item.data.id);
+                    if (idx === -1) products.push(item.data);
+                    else products[idx] = item.data;
+                } else if (item.type === "EDIT_PRODUCT") {
+                    const idx = products.findIndex(p => p.id === item.data.id);
+                    if (idx > -1) products[idx] = item.data;
+                    else products.push(item.data);
+                } else if (item.type === "DELETE_PRODUCT") {
+                    products = products.filter(p => p.id !== item.data.id);
+                } else if (item.type === "ADD_TX") {
+                    const idx = transactions.findIndex(t => t.id === item.data.id);
+                    if (idx === -1) transactions.push(item.data);
+                } else if (item.type === "EDIT_TX") {
+                    const idx = transactions.findIndex(t => t.id === item.data.id);
+                    if (idx > -1) transactions[idx] = item.data;
+                } else if (item.type === "DELETE_TX") {
+                    transactions = transactions.filter(t => t.id !== item.data.id);
+                }
+            });
+        }
+
+        // Fungsi Fetch Data Utama dari Google Sheets (Aman terhadap antrean aktif)
         async function fetchServerData(options = {}) {
             const { throwOnError = false, silent = false } = options;
 
             if (!navigator.onLine) {
-                // Jika offline, baca dari localStorage
                 products = JSON.parse(localStorage.getItem("maryn_products")) || [];
                 transactions = JSON.parse(localStorage.getItem("maryn_transactions")) || [];
+                applyPendingQueueToLocalState();
                 renderProducts();
                 updateDashboard();
                 renderBukuList(currentBukuTab);
-                if (throwOnError) {
-                    throw new Error("Perangkat sedang offline");
-                }
+                if (throwOnError) throw new Error("Perangkat sedang offline");
                 return false;
             }
 
             try {
-                console.log("Meminta data terbaru dari server...");
                 const separator = GOOGLE_SCRIPT_URL.includes("?") ? "&" : "?";
                 const freshUrl = `${GOOGLE_SCRIPT_URL}${separator}t=${Date.now()}`;
 
@@ -3149,7 +3318,6 @@ body {
                 try {
                     data = JSON.parse(rawText);
                 } catch (parseErr) {
-                    console.error("Respon server bukan JSON valid:", rawText.slice(0, 200));
                     throw new Error("Respon server tidak valid");
                 }
 
@@ -3157,29 +3325,28 @@ body {
                     throw new Error(data.message || "Terjadi kesalahan di server Apps Script");
                 }
 
-                console.log("Data berhasil diambil dari Google Sheets:", data);
-
                 products = Array.isArray(data.products) ? data.products : [];
                 transactions = Array.isArray(data.transactions) ? data.transactions : [];
 
                 products.forEach(p => {
-                    if (!p.id) {
-                        p.id = generateProductId();
-                    }
+                    if (!p.id) p.id = generateProductId();
                 });
+
+                // Pertahankan data yang masih antre di background agar tidak hilang saat refresh
+                applyPendingQueueToLocalState();
 
                 if (data.fees) {
                     feeCategories = data.fees;
-                    localStorage.setItem("maryn_fees", JSON.stringify(feeCategories));
+                    safeSaveStorage("maryn_fees", feeCategories);
                 }
 
                 if (data.ongkir) {
                     ongkirCategories = data.ongkir;
-                    localStorage.setItem("maryn_ongkir", JSON.stringify(ongkirCategories));
+                    safeSaveStorage("maryn_ongkir", ongkirCategories);
                 }
 
-                localStorage.setItem("maryn_products", JSON.stringify(products));
-                localStorage.setItem("maryn_transactions", JSON.stringify(transactions));
+                safeSaveStorage("maryn_products", products);
+                safeSaveStorage("maryn_transactions", transactions);
 
                 renderProducts();
                 updateDashboard();
@@ -3188,12 +3355,16 @@ body {
 
                 if (data.history) {
                     activityHistory = data.history;
-                    localStorage.setItem("maryn_history", JSON.stringify(activityHistory));
+                    safeSaveStorage("maryn_history", activityHistory);
                     localStorage.setItem("maryn_history_total", data.totalHistory || activityHistory.length);
                     updateHistoryBadge();
                     if (document.getElementById("modal-history")?.classList.contains("active")) {
                         renderHistoryList();
                     }
+                }
+
+                if (syncQueue.length > 0) {
+                    processSyncQueue();
                 }
 
                 return true;
@@ -3202,12 +3373,25 @@ body {
                 if (!silent) {
                     showToast("Gagal mengambil data dari server. Periksa koneksi!");
                 }
-                if (throwOnError) {
-                    throw e;
-                }
+                if (throwOnError) throw e;
                 return false;
             }
         }
+
+        // Peringatkan hanya jika user menutup tab saat antrean masih berjalan
+        window.addEventListener("beforeunload", (e) => {
+            if (syncQueue.length > 0 || isSyncingQueue) {
+                e.preventDefault();
+                e.returnValue = "";
+            }
+        });
+
+        // Otomatis lanjutkan antrean saat internet kembali aktif
+        window.addEventListener("online", () => {
+            showToast("✅ Koneksi terhubung. Melanjutkan antrean...");
+            document.querySelector(".header").style.borderBottom = "1px solid var(--border-color)";
+            processSyncQueue();
+        });
 
         // ==========================================
         // 2. DETEKSI STATUS KONEKSI INTERNET (UI FEEDBACK)
@@ -3639,6 +3823,12 @@ body {
                 if (!btn) return;
                 const page = btn.dataset.page;
                 if (page) navTo(page);
+            });
+
+            document.getElementById("tx-platform")?.addEventListener("change", () => {
+                if (document.getElementById("tx-search").value.trim() !== "") {
+                    searchTxProduct();
+                }
             });
 
             document.getElementById("btn-prev-photo")?.addEventListener("click", (e) => {
@@ -5382,7 +5572,7 @@ body {
 
         }
 
-        async function saveProduct() {
+        function saveProduct() {
             const name = document.getElementById("prod-name").value.trim();
             const inputModal = document.getElementById("prod-modal").value;
             const inputStock = document.getElementById("prod-stock").value;
@@ -5393,147 +5583,94 @@ body {
                 return;
             }
 
-            const btnSave = document.getElementById("btn-save-product");
-            const originalText = btnSave.innerHTML;
-            btnSave.disabled = true; 
-            btnSave.innerHTML = "⏳ Memproses Gambar & Menyimpan...";
-
-            // 1. Dapatkan SRC gambar yang aman (Gunakan getAttribute agar tidak nyasar)
-            let photoUrl = "";
-            // Hanya baca gambar JIKA kotak preview-nya benar-benar tampil di layar
-            if (document.getElementById("prod-preview").style.display !== "none") {
-                photoUrl = document.getElementById("prod-preview-img").getAttribute("src") || "";
-            }
-            
-            // 1. Bersihkan array foto jika user menekan tombol hapus semua foto
+            // 1. Bersihkan array foto jika user menghapus semua foto
             if (isPhotoCleared && formPhotos.length === 0) {
                 formPhotos = [];
             }
 
-            // 2. Deteksi foto lama yang dihapus oleh user untuk dibuang dari Drive
+            // 2. Deteksi foto lama yang dihapus oleh user untuk dibuang dari Drive di latar belakang
             const oldProduct = editingProductId ? products.find(p => p.id === editingProductId) : null;
             const oldPhotosList = oldProduct ? normalizePhotoList(oldProduct.photo) : [];
-            const removedPhotos = oldPhotosList.filter(oldUrl => 
+            const removedPhotos = oldPhotosList.filter(oldUrl =>
                 oldUrl.includes("googleusercontent.com/d/") && !formPhotos.includes(oldUrl)
             );
 
-            // 3. Upload semua foto baru (Base64) di formPhotos dan TIMPA array-nya dengan URL Drive
-            if (navigator.onLine) {
-                for (let i = 0; i < formPhotos.length; i++) {
-                    if (typeof formPhotos[i] === "string" && formPhotos[i].startsWith("data:image")) {
-                        try {
-                            const mimeType = formPhotos[i].split(";")[0].split(":")[1];
-                            const base64Data = formPhotos[i].split(",")[1];
-                            const filename = "MARYN_" + Date.now() + "_" + i;
-
-                            const uploadRes = await fetch(GOOGLE_SCRIPT_URL, {
-                                method: "POST",
-                                headers: { "Content-Type": "text/plain;charset=utf-8" },
-                                redirect: "follow",
-                                body: JSON.stringify({ action: "UPLOAD_IMAGE", filename, mimeType, base64Data })
-                            });
-                            const uploadResult = await uploadRes.json();
-                            if (uploadResult.status === "success" && uploadResult.url) {
-                                // Ganti Base64 di memori dengan link Google Drive asli!
-                                formPhotos[i] = uploadResult.url;
-                            }
-                        } catch (err) {
-                            console.warn("Upload langsung gagal, foto ke-" + i + " dialihkan ke antrean SYNC.");
-                        }
-                    }
-                }
-            }
-
-            // 4. Hapus foto lama yang memang dibuang user
-            if (removedPhotos.length > 0 && navigator.onLine) {
+            if (removedPhotos.length > 0) {
                 fetch(GOOGLE_SCRIPT_URL, {
                     method: "POST",
                     headers: { "Content-Type": "text/plain;charset=utf-8" },
                     body: JSON.stringify({ action: "DELETE_IMAGE", url: JSON.stringify(removedPhotos) })
-                }).catch(e => console.log("Gagal hapus foto lama dari drive"));
+                }).catch(() => console.log("Gagal hapus foto lama dari drive"));
             }
 
-            // --- LOGIKA CERDAS: MENDETEKSI PERUBAHAN DETAIL (DIFFING) ---
+            // 3. Logika deteksi perubahan detail (History Log)
             let historyLogDetail = [];
-            if (editingProductId) {
-                const oldP = products.find(p => p.id === editingProductId);
-                if (oldP) {
-                    if (oldP.name !== name) historyLogDetail.push(`Nama: ${oldP.name} -> ${name}`);
-                    if (oldP.modal !== parseFloat(inputModal)) historyLogDetail.push(`Modal: ${formatRupiah(oldP.modal)} -> ${formatRupiah(parseFloat(inputModal))}`);
-                    if (oldP.stock !== parseInt(inputStock)) historyLogDetail.push(`Stok: ${oldP.stock} -> ${parseInt(inputStock)}`);
-                    const newSku = document.getElementById("prod-sku").value.trim();
-                    if (oldP.sku !== newSku) historyLogDetail.push(`SKU-ID: ${oldP.sku || '-'} -> ${newSku || '-'}`);
-                    const newSkuVar = document.getElementById("prod-sku-var").value.trim();
-                    if (oldP.skuVar !== newSkuVar) historyLogDetail.push(`SKU-VAR: ${oldP.skuVar || '-'} -> ${newSkuVar || '-'}`);
-                    const newBarcode = document.getElementById("prod-barcode").value.trim();
-                    if (oldP.barcode !== newBarcode) historyLogDetail.push(`Barcode: ${oldP.barcode || '-'} -> ${newBarcode || '-'}`);
-                    
-                    if (oldP.category !== category) historyLogDetail.push(`Kategori: ${oldP.category || '-'} -> ${category}`);
-                    
-                    const newMarkup = parseFloat(document.getElementById("prod-markup").value) || 0;
-                    if (oldP.markup !== newMarkup) historyLogDetail.push(`Markup: ${oldP.markup}% -> ${newMarkup}%`);
-                    
-                    const nL = parseFloat(document.getElementById("prod-length").value) || 0;
-                    const nW = parseFloat(document.getElementById("prod-width").value) || 0;
-                    const nH = parseFloat(document.getElementById("prod-height").value) || 0;
-                    const nWt = parseFloat(document.getElementById("prod-weight").value) || 0;
-                    if (oldP.length !== nL || oldP.width !== nW || oldP.height !== nH || oldP.weight !== nWt) {
-                        historyLogDetail.push(`Dimensi/Berat: (${oldP.length}x${oldP.width}x${oldP.height}cm, ${oldP.weight}g) -> (${nL}x${nW}x${nH}cm, ${nWt}g)`);
-                    }
-                    
-                    const newPromo = parseFloat(document.getElementById("prod-promo-modal").value) || 0;
-                    if (oldP.promoModal !== newPromo) historyLogDetail.push(`Promo: ${formatRupiah(oldP.promoModal || 0)} -> ${formatRupiah(newPromo)}`);
-                    
-                    if (JSON.stringify(oldPhotosList) !== JSON.stringify(formPhotos)) {
-                        if (formPhotos.length === 0) historyLogDetail.push(`Foto: Dihapus`);
-                        else if (oldPhotosList.length === 0) historyLogDetail.push(`Foto: Ditambahkan`);
-                        else historyLogDetail.push(`Foto: Diperbarui`);
-                    }
+            if (editingProductId && oldProduct) {
+                if (oldProduct.name !== name) historyLogDetail.push(`Nama: ${oldProduct.name} -> ${name}`);
+                if (oldProduct.modal !== parseFloat(inputModal)) historyLogDetail.push(`Modal: ${formatRupiah(oldProduct.modal)} -> ${formatRupiah(parseFloat(inputModal))}`);
+                if (oldProduct.stock !== parseInt(inputStock)) historyLogDetail.push(`Stok: ${oldProduct.stock} -> ${parseInt(inputStock)}`);
+                const newSku = document.getElementById("prod-sku").value.trim();
+                if (oldProduct.sku !== newSku) historyLogDetail.push(`SKU-ID: ${oldProduct.sku || '-'} -> ${newSku || '-'}`);
+                const newSkuVar = document.getElementById("prod-sku-var").value.trim();
+                if (oldProduct.skuVar !== newSkuVar) historyLogDetail.push(`SKU-VAR: ${oldProduct.skuVar || '-'} -> ${newSkuVar || '-'}`);
+                const newBarcode = document.getElementById("prod-barcode").value.trim();
+                if (oldProduct.barcode !== newBarcode) historyLogDetail.push(`Barcode: ${oldProduct.barcode || '-'} -> ${newBarcode || '-'}`);
+                if (oldProduct.category !== category) historyLogDetail.push(`Kategori: ${oldProduct.category || '-'} -> ${category}`);
 
-                    // ✅ SENSOR BARU: DETEKSI DESKRIPSI
-                    const newDesc = document.getElementById("prod-description").value.trim();
-                    if (oldP.description !== newDesc) historyLogDetail.push(`Mengedit Deskripsi Produk`);
+                const newMarkup = parseFloat(document.getElementById("prod-markup").value) || 0;
+                if (oldProduct.markup !== newMarkup) historyLogDetail.push(`Markup: ${oldProduct.markup}% -> ${newMarkup}%`);
 
-                    // ✅ SENSOR BARU: DETEKSI ADMIN FEE
-                    const newShp = document.getElementById("prod-shopee").value;
-                    const newLzd = document.getElementById("prod-lazada").value;
-                    const newBli = document.getElementById("prod-blibli").value;
-                    const newTtk = document.getElementById("prod-tiktok").value;
-                    if (oldP.shopeeFee !== newShp || oldP.lazadaFee !== newLzd || oldP.blibliFee !== newBli || oldP.tiktokFee !== newTtk) {
-                        historyLogDetail.push(`Mengedit Admin Fee`);
-                    }
+                const nL = parseFloat(document.getElementById("prod-length").value) || 0;
+                const nW = parseFloat(document.getElementById("prod-width").value) || 0;
+                const nH = parseFloat(document.getElementById("prod-height").value) || 0;
+                const nWt = parseFloat(document.getElementById("prod-weight").value) || 0;
+                if (oldProduct.length !== nL || oldProduct.width !== nW || oldProduct.height !== nH || oldProduct.weight !== nWt) {
+                    historyLogDetail.push(`Dimensi/Berat: (${oldProduct.length}x${oldProduct.width}x${oldProduct.height}cm, ${oldProduct.weight}g) -> (${nL}x${nW}x${nH}cm, ${nWt}g)`);
+                }
 
-                    // ✅ SENSOR BARU: DETEKSI Approved
-                    const hd = document.getElementById("prod-hd-approved").checked;
-                    const nk = document.getElementById("prod-nk-approved").checked;
-                    const ag = document.getElementById("prod-ag-approved").checked;
-                    if (oldP.hd_approved !== hd || oldP.nk_approved !== nk || oldP.ag_approved !== ag) {
-                        historyLogDetail.push(`Mengedit Status Approval Brand (HD/NK/AG)`);
-                    }
+                const newPromo = parseFloat(document.getElementById("prod-promo-modal").value) || 0;
+                if (oldProduct.promoModal !== newPromo) historyLogDetail.push(`Promo: ${formatRupiah(oldProduct.promoModal || 0)} -> ${formatRupiah(newPromo)}`);
 
-                    // ✅ SENSOR BARU: DETEKSI GRATIS ONGKIR
-                    const ongkirAktif = document.getElementById("prod-gratis-ongkir")?.checked;
-                    const newOngShp = parseFloat(document.getElementById("prod-ongkir-shopee")?.value) || 0;
-                    const newOngLzd = parseFloat(document.getElementById("prod-ongkir-lazada")?.value) || 0;
-                    const newOngBli = parseFloat(document.getElementById("prod-ongkir-blibli")?.value) || 0;
-                    const newOngTtk = parseFloat(document.getElementById("prod-ongkir-tiktok")?.value) || 0;
-                    
-                    if (oldP.gratisOngkir !== ongkirAktif || oldP.ongkirShopee !== newOngShp || oldP.ongkirLazada !== newOngLzd || oldP.ongkirBlibli !== newOngBli || oldP.ongkirTiktok !== newOngTtk) {
-                        historyLogDetail.push(`Mengedit Pengaturan Gratis Ongkir`);
-                    }
+                if (JSON.stringify(oldPhotosList) !== JSON.stringify(formPhotos)) {
+                    if (formPhotos.length === 0) historyLogDetail.push(`Foto: Dihapus`);
+                    else if (oldPhotosList.length === 0) historyLogDetail.push(`Foto: Ditambahkan`);
+                    else historyLogDetail.push(`Foto: Diperbarui`);
+                }
+
+                const newDesc = document.getElementById("prod-description").value.trim();
+                if (oldProduct.description !== newDesc) historyLogDetail.push(`Mengedit Deskripsi Produk`);
+
+                const newShp = document.getElementById("prod-shopee").value;
+                const newLzd = document.getElementById("prod-lazada").value;
+                const newBli = document.getElementById("prod-blibli").value;
+                const newTtk = document.getElementById("prod-tiktok").value;
+                if (oldProduct.shopeeFee !== newShp || oldProduct.lazadaFee !== newLzd || oldProduct.blibliFee !== newBli || oldProduct.tiktokFee !== newTtk) {
+                    historyLogDetail.push(`Mengedit Admin Fee`);
+                }
+
+                const hd = document.getElementById("prod-hd-approved").checked;
+                const nk = document.getElementById("prod-nk-approved").checked;
+                const ag = document.getElementById("prod-ag-approved").checked;
+                if (oldProduct.hd_approved !== hd || oldProduct.nk_approved !== nk || oldProduct.ag_approved !== ag) {
+                    historyLogDetail.push(`Mengedit Status Approval Brand (HD/NK/AG)`);
+                }
+
+                const ongkirAktif = document.getElementById("prod-gratis-ongkir")?.checked;
+                const newOngShp = parseFloat(document.getElementById("prod-ongkir-shopee")?.value) || 0;
+                const newOngLzd = parseFloat(document.getElementById("prod-ongkir-lazada")?.value) || 0;
+                const newOngBli = parseFloat(document.getElementById("prod-ongkir-blibli")?.value) || 0;
+                const newOngTtk = parseFloat(document.getElementById("prod-ongkir-tiktok")?.value) || 0;
+                if (oldProduct.gratisOngkir !== ongkirAktif || oldProduct.ongkirShopee !== newOngShp || oldProduct.ongkirLazada !== newOngLzd || oldProduct.ongkirBlibli !== newOngBli || oldProduct.ongkirTiktok !== newOngTtk) {
+                    historyLogDetail.push(`Mengedit Pengaturan Gratis Ongkir`);
                 }
             } else {
                 historyLogDetail.push(`Menambahkan produk baru: ${name}`);
                 historyLogDetail.push(`Modal: ${formatRupiah(parseFloat(inputModal))} | Stok: ${inputStock}`);
             }
-            
 
             const finalHistoryString = historyLogDetail.length > 0 ? historyLogDetail.join("<br>") : "Diperbarui tanpa spesifik";
-            // -----------------------------------------------------------
 
-            
-
-            // 3. Lanjutkan penyimpanan normal dengan photoUrl yang sudah bersih (hanya link)
+            // 4. Hitung harga jual final
             const tempProductForPrice = {
                 modal: parseFloat(inputModal),
                 markup: parseFloat(document.getElementById("prod-markup").value) || 0,
@@ -5545,118 +5682,90 @@ body {
                 lazadaFee: document.getElementById("prod-lazada").value,
                 blibliFee: document.getElementById("prod-blibli").value,
                 tiktokFee: document.getElementById("prod-tiktok").value,
-                promoModal: null, // Paksa null agar sistem MENGABAIKAN harga promo
-                promoStartDate: null,
-                promoEndDate: null
-            };
-
-            const finalShopee = calculateSellPrice(tempProductForPrice, "shopee") || 0;
-            const finalLazada = calculateSellPrice(tempProductForPrice, "lazada") || 0;
-            const finalBlibli = calculateSellPrice(tempProductForPrice, "blibli") || 0;
-            const finalTiktok = calculateSellPrice(tempProductForPrice, "tiktok") || 0;
-            
-            const productData = { 
-                id: editingProductId || generateProductId(),
-                sku: document.getElementById("prod-sku").value.trim(),
-                skuVar: document.getElementById("prod-sku-var").value.trim(),
-                barcode: document.getElementById("prod-barcode").value.trim(), 
-                name: name, 
-                description: document.getElementById("prod-description").value.trim(),
-                length: parseFloat(document.getElementById("prod-length").value) || 0,
-                width: parseFloat(document.getElementById("prod-width").value) || 0,
-                height: parseFloat(document.getElementById("prod-height").value) || 0,
-                weight: parseFloat(document.getElementById("prod-weight").value) || 0, 
-                
-                modal: parseFloat(inputModal),
-                stock: parseInt(inputStock),
-                
-                category: category,
-                supplier: document.getElementById("prod-supplier").value.trim(), 
-                promoModal: parseFloat(document.getElementById("prod-promo-modal").value) || 0,
-                promoStartDate: document.getElementById("prod-promo-start").value || "",
-                promoEndDate: document.getElementById("prod-promo-end").value || "",
-                markup: parseFloat(document.getElementById("prod-markup").value) || 0, 
-                shopeeFee: document.getElementById("prod-shopee").value, 
-                lazadaFee: document.getElementById("prod-lazada").value, 
-                blibliFee: document.getElementById("prod-blibli").value, 
-                tiktokFee: document.getElementById("prod-tiktok").value, 
-                
-                // --- HARGA JUAL FINAL UNTUK UPLOAD MASSAL ---
-                Shopee: finalShopee,
-                Lazada: finalLazada,
-                Blibli: finalBlibli,
-                Tiktok: finalTiktok,
-                // --------------------------------------------
-                
-                gratisOngkir: document.getElementById("prod-gratis-ongkir")?.checked || false, 
+                gratisOngkir: document.getElementById("prod-gratis-ongkir")?.checked || false,
                 ongkirShopee: parseFloat(document.getElementById("prod-ongkir-shopee")?.value) || 0,
                 ongkirLazada: parseFloat(document.getElementById("prod-ongkir-lazada")?.value) || 0,
                 ongkirBlibli: parseFloat(document.getElementById("prod-ongkir-blibli")?.value) || 0,
                 ongkirTiktok: parseFloat(document.getElementById("prod-ongkir-tiktok")?.value) || 0,
+                promoModal: null,
+                promoStartDate: null,
+                promoEndDate: null
+            };
 
-                // --- FIELD BARU UNTUK LINK MASS UPLOAD ---
+            const photosSnapshot = [...formPhotos];
+
+            const productData = {
+                id: editingProductId || generateProductId(),
+                sku: document.getElementById("prod-sku").value.trim(),
+                skuVar: document.getElementById("prod-sku-var").value.trim(),
+                barcode: document.getElementById("prod-barcode").value.trim(),
+                name: name,
+                description: document.getElementById("prod-description").value.trim(),
+                length: parseFloat(document.getElementById("prod-length").value) || 0,
+                width: parseFloat(document.getElementById("prod-width").value) || 0,
+                height: parseFloat(document.getElementById("prod-height").value) || 0,
+                weight: parseFloat(document.getElementById("prod-weight").value) || 0,
+                modal: parseFloat(inputModal),
+                stock: parseInt(inputStock),
+                category: category,
+                supplier: document.getElementById("prod-supplier").value.trim(),
+                promoModal: parseFloat(document.getElementById("prod-promo-modal").value) || 0,
+                promoStartDate: document.getElementById("prod-promo-start").value || "",
+                promoEndDate: document.getElementById("prod-promo-end").value || "",
+                markup: parseFloat(document.getElementById("prod-markup").value) || 0,
+                shopeeFee: document.getElementById("prod-shopee").value,
+                lazadaFee: document.getElementById("prod-lazada").value,
+                blibliFee: document.getElementById("prod-blibli").value,
+                tiktokFee: document.getElementById("prod-tiktok").value,
+                Shopee: calculateSellPrice(tempProductForPrice, "shopee") || 0,
+                Lazada: calculateSellPrice(tempProductForPrice, "lazada") || 0,
+                Blibli: calculateSellPrice(tempProductForPrice, "blibli") || 0,
+                Tiktok: calculateSellPrice(tempProductForPrice, "tiktok") || 0,
+                gratisOngkir: document.getElementById("prod-gratis-ongkir")?.checked || false,
+                ongkirShopee: parseFloat(document.getElementById("prod-ongkir-shopee")?.value) || 0,
+                ongkirLazada: parseFloat(document.getElementById("prod-ongkir-lazada")?.value) || 0,
+                ongkirBlibli: parseFloat(document.getElementById("prod-ongkir-blibli")?.value) || 0,
+                ongkirTiktok: parseFloat(document.getElementById("prod-ongkir-tiktok")?.value) || 0,
                 "Link foto Ghani Utama": document.getElementById("prod-link-ghani-utama").value.trim(),
                 "Link foto variasi Ghani": document.getElementById("prod-link-ghani-var").value.trim(),
                 "Link Foto Nasma Utama": document.getElementById("prod-link-nasma-utama").value.trim(),
                 "Link Foto Variasi Nasma": document.getElementById("prod-link-nasma-var").value.trim(),
-                // ------------------------------------------
-
-                // --- approved (Simpan ke memory lokal & kirim ke kolom Sheet)
                 hd_approved: document.getElementById("prod-hd-approved").checked,
                 nk_approved: document.getElementById("prod-nk-approved").checked,
                 ag_approved: document.getElementById("prod-ag-approved").checked,
                 "Hadina": document.getElementById("prod-hd-approved").checked,
                 "Nasma Khaira": document.getElementById("prod-nk-approved").checked,
                 "Aktsar Ghani": document.getElementById("prod-ag-approved").checked,
-
-                photo: JSON.stringify(formPhotos), // Disimpan sebagai JSON agar terbaca di Frontend
-                photos: formPhotos,                // Dikirim sebagai Array ke Google Apps Script                
-                createdAt: editingProductId ? products.find(p=>p.id===editingProductId).createdAt : Date.now(),
-                // ------------------------
-                detailLogString: finalHistoryString 
+                photo: JSON.stringify(photosSnapshot),
+                photos: photosSnapshot,
+                createdAt: editingProductId && oldProduct ? oldProduct.createdAt : Date.now(),
+                detailLogString: finalHistoryString
             };
 
+            // 5. Update UI & memori lokal secara INSTAN (tanpa menunggu upload!)
             if (editingProductId) {
                 const idx = products.findIndex(p => p.id === editingProductId);
-                if(idx > -1) products[idx] = productData;
+                if (idx > -1) products[idx] = productData;
                 enqueueSync("EDIT_PRODUCT", productData);
             } else {
                 products.push(productData);
                 enqueueSync("ADD_PRODUCT", productData);
             }
 
-            localStorage.setItem("maryn_products", JSON.stringify(products));
+            safeSaveStorage("maryn_products", products);
             renderProducts();
-            closeModal("modal-product"); 
-            showToast(navigator.onLine ? "Menyimpan ke Cloud..." : "Tersimpan lokal (Menunggu koneksi)"); 
-            btnSave.disabled = false; 
-            btnSave.innerHTML = originalText; 
+            closeModal("modal-product");
+
+            const queuePos = syncQueue.length;
+            showToast(
+                navigator.onLine
+                    ? (queuePos > 1 ? `⚡ Tersimpan! Antrean background ke-${queuePos}...` : "⚡ Tersimpan! Mengunggah di latar belakang...")
+                    : `📴 Tersimpan lokal (Antrean ke-${queuePos})`
+            );
         }
 
-        // Fungsi untuk membuat ID Produk berurutan (PROD-000001)
-        function generateProductId() {
-            let maxId = 0;
-            
-            // Looping semua data produk untuk mencari angka terbesar
-            products.forEach(p => {
-                if (p.id && p.id.startsWith("PROD-")) {
-                    // Ambil angka di belakang "PROD-", contoh "PROD-000005" jadi 5
-                    let numPart = parseInt(p.id.split("-")[1], 10);
-                    if (!isNaN(numPart) && numPart > maxId) {
-                        maxId = numPart;
-                    }
-                }
-            });
-            
-            // Tambah 1 dari angka terbesar yang ditemukan
-            let nextId = maxId + 1;
-            
-            // Format menjadi 6 digit angka (contoh: 000006)
-            return "PROD-" + nextId.toString().padStart(6, '0');
-        }
-
-
-        function compressImageDataUrl(dataUrl, maxDim = 1200, quality = 0.82) {
+        // Optimasi ukuran kompresi gambar agar upload ke Drive 3x lebih cepat & hemat kuota
+        function compressImageDataUrl(dataUrl, maxDim = 1000, quality = 0.78) {
             return new Promise((resolve, reject) => {
                 const img = new Image();
                 img.onload = function () {
@@ -5677,6 +5786,48 @@ body {
                 };
                 img.onerror = () => reject(new Error("Gagal membaca gambar"));
                 img.src = dataUrl;
+            });
+        }
+
+        function deleteProduct() {
+            if (!editingProductId) return;
+            Swal.fire({
+                title: 'Hapus Produk?',
+                text: "Produk ini akan dihapus secara permanen dari Cloud Database.",
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: 'var(--danger)',
+                cancelButtonColor: 'var(--text-tert)',
+                confirmButtonText: 'Ya, Hapus!',
+                cancelButtonText: 'Batal',
+                background: 'var(--card-bg)',
+                color: 'var(--text)',
+                reverseButtons: true,
+                customClass: { popup: 'card' }
+            }).then((result) => {
+                if (result.isConfirmed) {
+                    const p = products.find(x => x.id === editingProductId);
+                    if (!p) {
+                        closeModal("modal-product");
+                        return;
+                    }
+
+                    if (p.photo && p.photo.includes("googleusercontent.com/d/")) {
+                        fetch(GOOGLE_SCRIPT_URL, {
+                            method: "POST",
+                            headers: { "Content-Type": "text/plain;charset=utf-8" },
+                            body: JSON.stringify({ action: "DELETE_IMAGE", url: p.photo })
+                        }).catch(() => console.log("Gagal hapus foto saat hapus produk"));
+                    }
+
+                    products = products.filter(x => x.id !== editingProductId);
+                    safeSaveStorage("maryn_products", products);
+                    enqueueSync("DELETE_PRODUCT", { id: editingProductId, category: p.category });
+
+                    renderProducts();
+                    closeModal("modal-product");
+                    showToast("Produk dihapus (sinkronisasi berjalan di latar belakang)!");
+                }
             });
         }
 
@@ -6550,49 +6701,6 @@ body {
             document.getElementById("tiktok-count").textContent = (feeCategories.tiktok || []).length + " kategori fee";
         }
 
-        function deleteProduct() {
-            if (!editingProductId) return;
-            Swal.fire({
-                title: 'Hapus Produk?',
-                text: "Produk ini akan dihapus secara permanen dari Cloud Database.",
-                icon: 'warning',
-                showCancelButton: true,
-                confirmButtonColor: 'var(--danger)',
-                cancelButtonColor: 'var(--text-tert)',
-                confirmButtonText: 'Ya, Hapus!',
-                cancelButtonText: 'Batal',
-                background: 'var(--card-bg)',
-                color: 'var(--text)',
-                reverseButtons: true,
-                customClass: {
-                    popup: 'card'
-                }
-            })
-            .then((result) => {
-                if (result.isConfirmed) {
-                    const p = products.find(x => x.id === editingProductId);
-                    
-                    // Eksekusi Hapus Foto dari Drive!
-                    if (p.photo && p.photo.includes("googleusercontent.com/d/")) {
-                        fetch(GOOGLE_SCRIPT_URL, {
-                            method: "POST",
-                            headers: { "Content-Type": "text/plain;charset=utf-8" },
-                            body: JSON.stringify({ action: "DELETE_IMAGE", url: p.photo })
-                        }).catch(e => console.log("Gagal hapus foto saat hapus produk"));
-                    }
-
-                    products = products.filter(x => x.id !== editingProductId);
-                    localStorage.setItem("maryn_products", JSON.stringify(products));
-                    
-                    enqueueSync("DELETE_PRODUCT", { id: editingProductId, category: p.category });
-                    
-                    renderProducts();
-                    closeModal("modal-product"); 
-                    showToast("Produk dan Foto berhasil dihapus!"); 
-                }
-            });
-        }
-
         function cariAdminSim() {
             const platform = document.getElementById('sim-platform').value;
             const query = document.getElementById('sim-search-admin').value.toLowerCase();
@@ -7171,18 +7279,15 @@ async function autoFillOngkir() {
             const endInput = document.getElementById("history-end-date");
             const customContainer = document.getElementById("history-custom-dates");
 
-            // --- LOGIKA HIGHLIGHT (Mewarnai menu yang aktif) ---
             document.querySelectorAll(".date-preset-btn").forEach(btn => {
                 if (btn.dataset.preset === preset) {
                     btn.style.color = "var(--accent)";
                     btn.style.backgroundColor = "var(--hover-bg)";
-                } else if (preset === "custom") {
-                customContainer.style.display = "block";
-                // document.getElementById("history-range-picker")._flatpickr.open(); // Buka otomatis
-                return;
-            }
+                } else {
+                    btn.style.color = "var(--text)";
+                    btn.style.backgroundColor = "transparent";
+                }
             });
-            // ---------------------------------------------------
 
             let start = new Date(today);
             let end = new Date(today); // Sampai selalu 'hari ini' by default
