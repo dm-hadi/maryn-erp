@@ -5848,12 +5848,14 @@ body {
         }
 
         function handleFileUpload(e) {
-            const files = e.target.files;
-            if (!files || files.length === 0) return;
+            // 1. Langsung salin FileList ke Array biasa SEBELUM input di-reset!
+            const rawFiles = e.target && e.target.files ? Array.from(e.target.files) : [];
 
-            // Reset nilai input file agar file yang sama bisa dipilih ulang
+            // 2. Baru aman mereset input file agar file yang sama bisa dipilih ulang nanti
             const fileInputEl = document.getElementById("prod-file");
             if (fileInputEl) fileInputEl.value = "";
+
+            if (rawFiles.length === 0) return;
 
             // --- BATAS MAKSIMAL 3 GAMBAR ---
             if (formPhotos.length >= 3) {
@@ -5862,7 +5864,14 @@ body {
             }
 
             const allowedCount = 3 - formPhotos.length;
-            const imageFiles = Array.from(files).filter(f => f.type && f.type.startsWith('image/'));
+
+            // 3. Filter gambar berdasarkan MIME type ATAU ekstensi file (aman untuk WebView HP)
+            const imageFiles = rawFiles.filter(f => {
+                const isMimeImage = f.type && f.type.startsWith('image/');
+                const isExtImage = /\.(jpe?g|png|gif|webp|bmp|heic|heif)$/i.test(f.name || "");
+                return isMimeImage || isExtImage;
+            });
+
             if (imageFiles.length === 0) {
                 showToast("Pilih file gambar yang valid!");
                 return;
@@ -5888,6 +5897,8 @@ body {
                 const validDataUrls = results.filter(Boolean);
                 if (validDataUrls.length > 0) {
                     startUploadCropQueue(validDataUrls);
+                } else {
+                    showToast("Gagal membaca file gambar!");
                 }
             });
         }
